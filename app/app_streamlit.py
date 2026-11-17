@@ -72,83 +72,83 @@ st.markdown("""
 st.markdown("""<style>
 /* ── VARIÁVEIS DE TEMA (light & dark) ── */
 :root {
-    --bg-primary: #ffffff;
-    --bg-secondary: #f8fafc;
-    --bg-tertiary: #f1f5f9;
+    --bg-primary: #FFFFFF;
+    --bg-secondary: #F2F6FB;
+    --bg-tertiary: #E8EEF5;
     --bg-hero: #0d2137;
-    --text-primary: #0f172a;
-    --text-secondary: #475569;
-    --text-muted: #64748b;
-    --text-faint: #94a3b8;
-    --border-color: #e2e8f0;
-    --border-hover: #cbd5e1;
-    --accent: #1a6fb4;
-    --accent-soft: rgba(26,111,180,0.08);
+    --text-primary: #0E1C2B;
+    --text-secondary: #3D5068;
+    --text-muted: #5A7089;
+    --text-faint: #8A9BB0;
+    --border-color: #D6DEE8;
+    --border-hover: #B8C5D4;
+    --accent: #1F6FB2;
+    --accent-soft: rgba(31,111,178,0.08);
     --accent-icon: #5eb8ff;
-    --shadow-sm: 0 1px 2px rgba(0,0,0,0.04);
-    --shadow-md: 0 2px 8px rgba(0,0,0,0.06);
+    --shadow-sm: 0 1px 2px rgba(14,28,43,0.05);
+    --shadow-md: 0 2px 8px rgba(14,28,43,0.08);
     --warn-bg: #fffbeb;
     --warn-border: #e5d5a0;
     --warn-text: #78640a;
     --warn-icon: #a38c14;
-    --info-bg: #f0f7ff;
-    --info-border: #bfdbfe;
-    --info-text: #1e3a5f;
+    --info-bg: #EBF3FC;
+    --info-border: #B3D1EE;
+    --info-text: #1A4A73;
 }
 
 /* Dark mode overrides */
 @media (prefers-color-scheme: dark) {
     :root {
-        --bg-primary: #0f172a;
-        --bg-secondary: #1e293b;
-        --bg-tertiary: #334155;
-        --bg-hero: #020617;
-        --text-primary: #f1f5f9;
-        --text-secondary: #cbd5e1;
-        --text-muted: #94a3b8;
-        --text-faint: #64748b;
-        --border-color: #334155;
-        --border-hover: #475569;
-        --accent: #3b9ede;
+        --bg-primary: #0E1C2B;
+        --bg-secondary: #162335;
+        --bg-tertiary: #1E2F44;
+        --bg-hero: #060E18;
+        --text-primary: #E8EEF5;
+        --text-secondary: #B8C5D4;
+        --text-muted: #8A9BB0;
+        --text-faint: #5A7089;
+        --border-color: #1E2F44;
+        --border-hover: #2E4460;
+        --accent: #3B9EDE;
         --accent-soft: rgba(59,158,222,0.12);
-        --accent-icon: #7cc4f5;
-        --shadow-sm: 0 1px 2px rgba(0,0,0,0.2);
-        --shadow-md: 0 2px 8px rgba(0,0,0,0.3);
+        --accent-icon: #7CC4F5;
+        --shadow-sm: 0 1px 2px rgba(0,0,0,0.25);
+        --shadow-md: 0 2px 8px rgba(0,0,0,0.35);
         --warn-bg: #1c1a0f;
         --warn-border: #5c4f1e;
         --warn-text: #d4b94e;
         --warn-icon: #c9a51e;
-        --info-bg: #0c1929;
-        --info-border: #1e3a5f;
-        --info-text: #93c5fd;
+        --info-bg: #0C1929;
+        --info-border: #1A4A73;
+        --info-text: #7CB8E8;
     }
 }
 
 /* Streamlit dark mode class (fallback) */
 [data-testid="stAppViewContainer"][data-theme="dark"],
 .stApp[data-theme="dark"] {
-    --bg-primary: #0f172a;
-    --bg-secondary: #1e293b;
-    --bg-tertiary: #334155;
-    --bg-hero: #020617;
-    --text-primary: #f1f5f9;
-    --text-secondary: #cbd5e1;
-    --text-muted: #94a3b8;
-    --text-faint: #64748b;
-    --border-color: #334155;
-    --border-hover: #475569;
-    --accent: #3b9ede;
+    --bg-primary: #0E1C2B;
+    --bg-secondary: #162335;
+    --bg-tertiary: #1E2F44;
+    --bg-hero: #060E18;
+    --text-primary: #E8EEF5;
+    --text-secondary: #B8C5D4;
+    --text-muted: #8A9BB0;
+    --text-faint: #5A7089;
+    --border-color: #1E2F44;
+    --border-hover: #2E4460;
+    --accent: #3B9EDE;
     --accent-soft: rgba(59,158,222,0.12);
-    --accent-icon: #7cc4f5;
-    --shadow-sm: 0 1px 2px rgba(0,0,0,0.2);
-    --shadow-md: 0 2px 8px rgba(0,0,0,0.3);
+    --accent-icon: #7CC4F5;
+    --shadow-sm: 0 1px 2px rgba(0,0,0,0.25);
+    --shadow-md: 0 2px 8px rgba(0,0,0,0.35);
     --warn-bg: #1c1a0f;
     --warn-border: #5c4f1e;
     --warn-text: #d4b94e;
     --warn-icon: #c9a51e;
-    --info-bg: #0c1929;
-    --info-border: #1e3a5f;
-    --info-text: #93c5fd;
+    --info-bg: #0C1929;
+    --info-border: #1A4A73;
+    --info-text: #7CB8E8;
 }
 
 /* ── BASE ── */
@@ -399,12 +399,12 @@ hr {
 #MainMenu { visibility: hidden; }
 footer { visibility: hidden; }
 [data-testid=stHeader] {
-    background: rgba(248,250,252,0.85);
+    background: rgba(242,246,251,0.9);
     backdrop-filter: blur(8px);
 }
 @media (prefers-color-scheme: dark) {
     [data-testid=stHeader] {
-        background: rgba(15,23,42,0.85);
+        background: rgba(14,28,43,0.9);
     }
 }
 
