@@ -150,18 +150,22 @@ hr{border-color:#e2e8f0 !important;margin:16px 0 !important;opacity:1 !important
 # ── Plotly helper ───────────────────────────────────────────────────────────────
 def plotly_layout(fig, height=380, **kwargs):
     """Aplica layout profissional a qualquer gráfico Plotly."""
+    # Merge legend defaults com overrides do chamador
+    legend_defaults = dict(
+        bgcolor="rgba(255,255,255,0.9)",
+        bordercolor="#e2e8f0",
+        borderwidth=1,
+        font=dict(size=11, color="#475569"),
+    )
+    if "legend" in kwargs:
+        legend_defaults.update(kwargs.pop("legend"))
     fig.update_layout(
         height=height,
         margin=dict(t=36, b=20, l=20, r=20),
         font=dict(family="Inter, sans-serif", size=12, color="#334155"),
         plot_bgcolor="rgba(0,0,0,0)",
         paper_bgcolor="rgba(0,0,0,0)",
-        legend=dict(
-            bgcolor="rgba(255,255,255,0.9)",
-            bordercolor="#e2e8f0",
-            borderwidth=1,
-            font=dict(size=11, color="#475569"),
-        ),
+        legend=legend_defaults,
         **kwargs,
     )
     fig.update_xaxes(gridcolor="rgba(0,0,0,0.05)", zeroline=False)
@@ -342,7 +346,7 @@ with tab_resumo:
         plotly_layout(fig, height=380, showlegend=False,
                       title=dict(text="Nº de camadas por classe", font=dict(size=13)),
                       yaxis=dict(title="Contagem"))
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
 
     with col_d:
         section("Distribuição do potencial", "speed")
@@ -361,7 +365,7 @@ with tab_resumo:
         plotly_layout(fig, height=380, showlegend=False,
                       title=dict(text="Nº de SEV por potencial", font=dict(size=13)),
                       yaxis=dict(title="Contagem"))
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
 
     st.markdown("---")
 
@@ -380,7 +384,7 @@ with tab_resumo:
                       xaxis=dict(title="Confiança", tickformat=".0%"),
                       yaxis=dict(title="Nº de SEV"),
                       legend_title="Classe prevista")
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
 
     # Histograma de resistividade
     if modo_tecnico:
@@ -402,7 +406,7 @@ with tab_resumo:
                       xaxis=dict(title="log₁₀(Resistividade / Ω·m)"),
                       yaxis=dict(title="Densidade"),
                       legend=dict(font=dict(size=9)))
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
 
 
 # ════════════════════════════════════════════════════════════════════════════════
@@ -434,7 +438,7 @@ with tab_modelos:
                               xaxis=dict(title=None),
                               legend_title="Métrica",
                               title=dict(text="T1 — Métricas por modelo", font=dict(size=13)))
-                st.plotly_chart(fig, use_container_width=True)
+                st.plotly_chart(fig, width="stretch")
 
         with col_t2:
             section("T2 — Potencial Hidrogeológico", "analytics", "3 classes")
@@ -453,7 +457,7 @@ with tab_modelos:
                               xaxis=dict(title=None),
                               legend_title="Métrica",
                               title=dict(text="T2 — Métricas por modelo", font=dict(size=13)))
-                st.plotly_chart(fig, use_container_width=True)
+                st.plotly_chart(fig, width="stretch")
 
         st.markdown("---")
 
@@ -493,7 +497,7 @@ with tab_modelos:
                     plotly_layout(fig, height=420,
                                   title=dict(text="T1 — Classe de Camada", font=dict(size=13)))
                     fig.update_traces(textfont=dict(size=11, color="white"))
-                    st.plotly_chart(fig, use_container_width=True)
+                    st.plotly_chart(fig, width="stretch")
 
             with col_cm2:
                 cm_path = C.DIR_RESULTADOS / "cm_T2.csv"
@@ -508,7 +512,7 @@ with tab_modelos:
                     plotly_layout(fig, height=380,
                                   title=dict(text="T2 — Potencial", font=dict(size=13)))
                     fig.update_traces(textfont=dict(size=16, color="white"))
-                    st.plotly_chart(fig, use_container_width=True)
+                    st.plotly_chart(fig, width="stretch")
 
             st.markdown("---")
 
@@ -540,7 +544,7 @@ with tab_modelos:
                                           title=dict(text=titulo, font=dict(size=13)),
                                           yaxis=dict(title=None),
                                           xaxis=dict(title="Importância (Gini)"))
-                            st.plotly_chart(fig, use_container_width=True)
+                            st.plotly_chart(fig, width="stretch")
 
             # LOSO
             fig_loso = C.DIR_FIGURAS / "06_loso_cenarios.png"
@@ -560,7 +564,7 @@ with tab_modelos:
 
         # Tabela completa
         section("Tabela completa de métricas", "table_chart")
-        st.dataframe(metricas.round(4), use_container_width=True, hide_index=True)
+        st.dataframe(metricas.round(4), width="stretch", hide_index=True)
 
 
 # ════════════════════════════════════════════════════════════════════════════════
@@ -603,7 +607,7 @@ with tab_mapa:
         plotly_layout(fig, height=600,
                       title=dict(text="Mapa das SEV por potencial", font=dict(size=13)),
                       legend_title=cor_label)
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
 
         # Mapa por zona
         if modo_tecnico and "Zona" in mapa_df.columns:
@@ -617,7 +621,7 @@ with tab_mapa:
             fig.update_traces(marker=dict(size=7, opacity=0.7))
             plotly_layout(fig, height=500,
                           title=dict(text="Distribuição por zona geográfica", font=dict(size=13)))
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width="stretch")
 
     else:
         st.warning("Coordenadas relativas não disponíveis nos dados.")
@@ -695,7 +699,7 @@ with tab_perfil:
                           title=dict(text=f"Perfil — {sev_sel}", font=dict(size=13)),
                           showlegend=True,
                           legend=dict(font=dict(size=9), y=-0.15, orientation="h"))
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width="stretch")
 
         with col2:
             section("Classificação", "check_circle")
@@ -746,7 +750,7 @@ with tab_perfil:
         }
         st.dataframe(
             cam_sel[cols_exist].rename(columns=rename).round(2),
-            use_container_width=True, hide_index=True,
+            width="stretch", hide_index=True,
         )
 
 
@@ -767,7 +771,7 @@ with tab_dados:
                 "y_Potencial", "y_Has_Aquifer", "y_Depth_To_Aquifer_Top_m",
                 "y_Water_Quality_Best"]
     cols_sev_exist = [c for c in cols_sev if c in sev_f.columns]
-    st.dataframe(sev_f[cols_sev_exist].round(1), use_container_width=True,
+    st.dataframe(sev_f[cols_sev_exist].round(1), width="stretch",
                   hide_index=True, height=400)
 
     col_d1, col_d2 = st.columns(2)
@@ -776,7 +780,7 @@ with tab_dados:
             "⬇️ Descarregar SEVs (CSV)",
             sev_f[cols_sev_exist].to_csv(index=False).encode("utf-8"),
             "sevs_cabo_ledo.csv", "text/csv",
-            use_container_width=True,
+            width="stretch",
         )
     with col_d2:
         if previsoes is not None:
@@ -784,7 +788,7 @@ with tab_dados:
                 "⬇️ Descarregar previsões (CSV)",
                 previsoes.to_csv(index=False).encode("utf-8"),
                 "previsoes_cabo_ledo.csv", "text/csv",
-                use_container_width=True,
+                width="stretch",
             )
 
     if modo_tecnico and metricas is not None:
@@ -794,7 +798,7 @@ with tab_dados:
             "⬇️ Descarregar métricas (CSV)",
             metricas.to_csv(index=False).encode("utf-8"),
             "metricas_cabo_ledo.csv", "text/csv",
-            use_container_width=True,
+            width="stretch",
         )
 
 
