@@ -1,0 +1,119 @@
+{
+  "metricas_modelos": [
+    {
+      "modelo": "XGBoost",
+      "cv_f1_macro_media": 0.9507949811284068,
+      "cv_f1_macro_desvio": 0.0379336273396425,
+      "exatidao": 0.9875,
+      "precisao_macro": 0.9904761904761904,
+      "recall_macro": 0.9914529914529916,
+      "f1_macro": 0.9908400777965994,
+      "f1_ponderado": 0.987509410878976,
+      "kappa": 0.978254960587116,
+      "mcc": 0.9785215139690154,
+      "auc_ovr_macro": 0.9964048022341327,
+      "melhores_parametros": "{\"learning_rate\": 0.05, \"max_depth\": 3, \"n_estimators\": 200, \"subsample\": 0.8}",
+      "exatidao_cv_grupos": 0.865,
+      "f1_macro_cv_grupos": 0.6015149042645779
+    },
+    {
+      "modelo": "Random Forest",
+      "cv_f1_macro_media": 0.8974074995415531,
+      "cv_f1_macro_desvio": 0.0455641119346739,
+      "exatidao": 0.975,
+      "precisao_macro": 0.9814814814814816,
+      "recall_macro": 0.982905982905983,
+      "f1_macro": 0.9817042606516292,
+      "f1_ponderado": 0.9750281954887218,
+      "kappa": 0.9565689467969598,
+      "mcc": 0.9576099684687268,
+      "auc_ovr_macro": 0.99809583675219,
+      "melhores_parametros": "{\"max_depth\": 8, \"min_samples_leaf\": 2, \"n_estimators\": 200}",
+      "exatidao_cv_grupos": 0.865,
+      "f1_macro_cv_grupos": 0.6015149042645779
+    },
+    {
+      "modelo": "SVM",
+      "cv_f1_macro_media": 0.7979614352379586,
+      "cv_f1_macro_desvio": 0.0171544358699325,
+      "exatidao": 0.9125,
+      "precisao_macro": 0.9391941391941392,
+      "recall_macro": 0.8998419880772822,
+      "f1_macro": 0.9153684770123126,
+      "f1_ponderado": 0.9129887790846696,
+      "kappa": 0.8472866103081538,
+      "mcc": 0.8521918883253675,
+      "auc_ovr_macro": 0.9785539689435224,
+      "melhores_parametros": "{\"estimator__C\": 100, \"estimator__gamma\": \"scale\"}",
+      "exatidao_cv_grupos": 0.745,
+      "f1_macro_cv_grupos": 0.5193273829441906
+    }
+  ],
+  "metricas_regressao": [
+    {
+      "modelo": "RF 2 etapas",
+      "mae_teste_m": 0.407625,
+      "rmse_teste_m": 2.568357208411634,
+      "mediana_erro_teste_m": 0.0,
+      "r2_teste": 0.8505899021481005,
+      "mae_teste_medio_alto_m": 0.4467123287671233,
+      "mae_referencia_m": 5.24541015625,
+      "mae_referencia_lopo_m": 6.417062,
+      "mae_lopo_m": 0.969475,
+      "rmse_lopo_m": 3.3247942417539167,
+      "r2_lopo": 0.7361254947280296,
+      "melhores_parametros": "{\"modo\": \"classe\", \"n_estimators\": 300}",
+      "seleccionado": 1
+    },
+    {
+      "modelo": "XGBoost",
+      "mae_teste_m": 0.3624194389805196,
+      "rmse_teste_m": 1.1502718718732372,
+      "mediana_erro_teste_m": 0.1101627349853515,
+      "r2_teste": 0.9700311485492116,
+      "mae_teste_medio_alto_m": 0.3542441391618284,
+      "mae_referencia_m": 5.24541015625,
+      "mae_referencia_lopo_m": 6.417062,
+      "mae_lopo_m": 1.605251826143265,
+      "rmse_lopo_m": 3.199914988273002,
+      "r2_lopo": 0.7555754828693831,
+      "melhores_parametros": "{\"learning_rate\": 0.05, \"max_depth\": 5, \"n_estimators\": 200, \"subsample\": 1.0}",
+      "seleccionado": 0
+    },
+    {
+      "modelo": "SVM",
+      "mae_teste_m": 0.9152763703329349,
+      "rmse_teste_m": 2.1291973882759843,
+      "mediana_erro_teste_m": 0.3383408287790459,
+      "r2_teste": 0.8973164325100637,
+      "mae_teste_medio_alto_m": 0.6223938204637919,
+      "mae_referencia_m": 5.24541015625,
+      "mae_referencia_lopo_m": 6.417062,
+      "mae_lopo_m": 1.9990325977552208,
+      "rmse_lopo_m": 3.609686346510832,
+      "r2_lopo": 0.6889667501467778,
+      "melhores_parametros": "{\"regressor__C\": 10, \"regressor__epsilon\": 0.05, \"regressor__gamma\": 0.01}",
+      "seleccionado": 0
+    },
+    {
+      "modelo": "Random Forest",
+      "mae_teste_m": 0.5792490624999957,
+      "rmse_teste_m": 1.7925407157923738,
+      "mediana_erro_teste_m": 0.1077749999999699,
+      "r2_teste": 0.9272208201445252,
+      "mae_teste_medio_alto_m": 0.5695071917808172,
+      "mae_referencia_m": 5.24541015625,
+      "mae_referencia_lopo_m": 6.417062,
+      "mae_lopo_m": 2.037715812499997,
+      "rmse_lopo_m": 3.775030100245682,
+      "r2_lopo": 0.6598200426979762,
+      "melhores_parametros": "{\"max_depth\": null, \"min_samples_leaf\": 1, \"n_estimators\": 400}",
+      "seleccionado": 0
+    }
+  ],
+  "distribuicao_classes_v1": {
+    "baixo": 1592,
+    "alto": 208,
+    "medio": 200
+  }
+}
