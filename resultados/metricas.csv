@@ -1,0 +1,14 @@
+tarefa,modelo,accuracy,f1_macro,kappa,features,contexto,adj_err,MAE_m,R2,within_3m,camada_certa,MAE_SDT
+T1_camada,T1_rf_ctx0,0.9033,0.8095,0.8754,15.0,False,,,,,,
+T1_camada,T1_xgb_ctx0,0.8933,0.7795,0.8618,15.0,False,,,,,,
+T1_camada,T1_rf_ctx1,0.898,0.7946,0.8684,17.0,True,,,,,,
+T1_camada,T1_xgb_ctx1,0.8893,0.7767,0.8564,17.0,True,,,,,,
+T2_potencial,T2_rf_ctx0,0.77,0.7383,0.6241,28.0,False,0.0533,,,,,
+T2_potencial,T2_xgb_ctx0,0.7433,0.7098,0.5791,28.0,False,0.0633,,,,,
+T2_potencial,T2_rf_ctx1,0.7633,0.7301,0.6137,30.0,True,0.0567,,,,,
+T2_potencial,T2_xgb_ctx1,0.7433,0.7091,0.5826,30.0,True,0.0767,,,,,
+T3_profundidade,T3_direto_xgb,,,,,,,4.187,0.7402,0.5982,,
+T3_profundidade,T3_duas_etapas,,,,,,,3.239,0.4912,0.8304,0.933,
+T3_profundidade,T3_media_simples,,,,,,,9.835,,,,
+T4_salinidade,T4_rf,,,,,,,,0.8463,,,2721.2
+T4_salinidade,T4_xgb,,,,,,,,0.8316,,,2814.0
