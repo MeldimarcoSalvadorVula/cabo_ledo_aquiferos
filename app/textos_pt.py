@@ -108,6 +108,20 @@ CORES_CAMADA = {
     "folhelho_gipsifero": "#9b59b6",
 }
 
+# ── Nomes legíveis (português) ──
+NOMES_CLASSES_PT = {
+    "areia_seca": "Areia Seca",
+    "areia_agua_doce": "Areia c/ Água Doce",
+    "areia_agua_salobra": "Areia c/ Água Salobra",
+    "areia_agua_salgada": "Areia c/ Água Salgada",
+    "calcario_saturado": "Calcário Saturado",
+    "argila": "Argila",
+    "folhelho_gipsifero": "Folhelho Gipsífero",
+    "baixo": "Baixo",
+    "medio": "Médio",
+    "alto": "Alto",
+}
+
 # ── Rodapé ──
 RODAPE = (
     "Projecto académico — Universidade · 2026 · "

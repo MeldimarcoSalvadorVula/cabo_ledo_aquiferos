@@ -1,0 +1,115 @@
+{
+  "modelos": {
+    "T1_rf_ctx0": {
+      "ficheiro": "T1_rf_ctx0.joblib"
+    },
+    "T1_xgb_ctx0": {
+      "ficheiro": "T1_xgb_ctx0.joblib"
+    },
+    "T1_rf_ctx1": {
+      "ficheiro": "T1_rf_ctx1.joblib"
+    },
+    "T1_xgb_ctx1": {
+      "ficheiro": "T1_xgb_ctx1.joblib"
+    },
+    "T1_xgb_ctx1_cal": {
+      "ficheiro": "T1_xgb_ctx1_cal.joblib"
+    },
+    "T2_rf_ctx0": {
+      "ficheiro": "T2_rf_ctx0.joblib"
+    },
+    "T2_xgb_ctx0": {
+      "ficheiro": "T2_xgb_ctx0.joblib"
+    },
+    "T2_rf_ctx1": {
+      "ficheiro": "T2_rf_ctx1.joblib"
+    },
+    "T2_xgb_ctx1": {
+      "ficheiro": "T2_xgb_ctx1.joblib"
+    },
+    "T2_rf_ctx1_cal": {
+      "ficheiro": "T2_rf_ctx1_cal.joblib"
+    },
+    "T3_xgb": {
+      "ficheiro": "T3_xgb.joblib"
+    },
+    "T3_clf_candidata": {
+      "ficheiro": "T3_clf_candidata.joblib"
+    },
+    "T4_rf": {
+      "ficheiro": "T4_rf.joblib"
+    },
+    "T4_xgb": {
+      "ficheiro": "T4_xgb.joblib"
+    }
+  },
+  "seed": 42,
+  "test_size": 0.2,
+  "features": {
+    "T1_camadas_base": [
+      "Layer_Index",
+      "log10_Resistivity",
+      "Layer_Top_Depth_m",
+      "Layer_Thickness_m",
+      "Is_Substrate",
+      "Longitudinal_Conductance_S",
+      "Transverse_Resistance_Ohm_m2",
+      "Resistivity_Gradient_Above",
+      "Resistivity_Gradient_Below",
+      "Log_Contrast_Above",
+      "Log_Contrast_Below",
+      "Rho_Rank_In_Profile",
+      "Rho_Rel_To_Profile_Median",
+      "Cumulative_S_Above",
+      "Fit_RMS_Percent"
+    ],
+    "T1_contexto": [
+      "Dist_Costa_m",
+      "Dist_Lagoa_m"
+    ],
+    "T2_sev_base": [
+      "log10_rho_1",
+      "log10_rho_2",
+      "log10_rho_3",
+      "log10_rho_4",
+      "log10_rho_5",
+      "h_1",
+      "h_2",
+      "h_3",
+      "h_4",
+      "base_1",
+      "base_2",
+      "base_3",
+      "base_4",
+      "S_total_S",
+      "T_total_Ohm_m2",
+      "log10_rho_L",
+      "log10_rho_T",
+      "Anisotropy_lambda",
+      "Idx_Min_Rho",
+      "Idx_Max_Rho",
+      "log10_rho_min",
+      "log10_rho_max",
+      "Curve_Type_Code",
+      "log10_rhoa_min",
+      "log10_rhoa_max",
+      "log10_rhoa_last",
+      "Slope_Tail_rhoa",
+      "Fit_RMS_Percent"
+    ],
+    "classes_camada": [
+      "areia_agua_doce",
+      "areia_agua_salgada",
+      "areia_agua_salobra",
+      "areia_seca",
+      "argila",
+      "calcario_saturado",
+      "folhelho_gipsifero"
+    ],
+    "classes_potencial": [
+      "alto",
+      "baixo",
+      "medio"
+    ]
+  }
+}

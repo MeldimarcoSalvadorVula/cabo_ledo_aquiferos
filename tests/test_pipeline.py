@@ -30,12 +30,22 @@ class TestDados:
         assert C.VARIAVEIS_JSON.exists()
 
     def test_treino_camadas_shape(self):
-        df = pd.read_csv(C.TREINO_CAMADAS)
-        assert df.shape == (7500, 22), f"Shape inesperado: {df.shape}"
+        # Ler apenas header + 1 linha para verificar colunas, contar linhas separadamente
+        df_head = pd.read_csv(C.TREINO_CAMADAS, nrows=1)
+        n_cols = len(df_head.columns)
+        assert n_cols == 22, f"Nº de colunas inesperado: {n_cols}"
+        # Contar linhas sem carregar tudo em memória
+        with open(C.TREINO_CAMADAS, "r") as f:
+            n_lines = sum(1 for _ in f) - 1  # menos o header
+        assert n_lines == 7500, f"Nº de linhas inesperado: {n_lines}"
 
     def test_treino_sev_shape(self):
-        df = pd.read_csv(C.TREINO_SEV)
-        assert df.shape == (1500, 41), f"Shape inesperado: {df.shape}"
+        df_head = pd.read_csv(C.TREINO_SEV, nrows=1)
+        n_cols = len(df_head.columns)
+        assert n_cols == 41, f"Nº de colunas inesperado: {n_cols}"
+        with open(C.TREINO_SEV, "r") as f:
+            n_lines = sum(1 for _ in f) - 1
+        assert n_lines == 1500, f"Nº de linhas inesperado: {n_lines}"
 
     def test_sem_data_leakage_camadas(self):
         """Verifica que colunas y_* não estão nas features base."""
@@ -55,15 +65,13 @@ class TestDados:
 
     def test_sev_ids_consistentes(self):
         """SEV_IDs em camadas devem estar nas SEVs."""
-        cam = pd.read_csv(C.TREINO_CAMADAS)
-        sev = pd.read_csv(C.TREINO_SEV)
-        ids_cam = set(cam.SEV_ID.unique())
-        ids_sev = set(sev.SEV_ID.unique())
-        assert ids_cam == ids_sev
+        cam_ids = set(pd.read_csv(C.TREINO_CAMADAS, usecols=["SEV_ID"])["SEV_ID"].unique())
+        sev_ids = set(pd.read_csv(C.TREINO_SEV, usecols=["SEV_ID"])["SEV_ID"].unique())
+        assert cam_ids == sev_ids
 
     def test_5_camadas_por_sev(self):
-        cam = pd.read_csv(C.TREINO_CAMADAS)
-        counts = cam.groupby("SEV_ID").size()
+        df = pd.read_csv(C.TREINO_CAMADAS, usecols=["SEV_ID"])
+        counts = df.groupby("SEV_ID").size()
         assert (counts == 5).all(), f"Algumas SEVs não têm 5 camadas"
 
     def test_reais_existem(self):
