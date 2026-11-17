@@ -4,22 +4,22 @@
 Linguagem: Português (Angola), simples e acessível.
 """
 
-TITULO_APP = "🌊 Sistema de Avaliação do Potencial de Aquíferos — Cabo Ledo"
+TITULO_APP = "Sistema de Avaliação do Potencial de Aquíferos — Cabo Ledo"
 SUBTITULO = "Modelação preditiva para apoio à prospecção de água subterrânea"
 
 # ── Banner obrigatório ──
 BANNER_SIMULADO = (
-    "⚠️ **AVISO IMPORTANTE:** Todos os dados utilizados neste sistema são "
-    "**SIMULADOS** (gerados computacionalmente). Não são medições de campo. "
+    "AVISO IMPORTANTE: Todos os dados utilizados neste sistema são "
+    "SIMULADOS (gerados computacionalmente). Não são medições de campo. "
     "Os resultados servem para demonstrar e validar a metodologia, não para "
     "tomar decisões sobre perfuração sem dados reais."
 )
 
 # ── Nomes dos separadores ──
-TAB_RESUMO = "📊 Resumo"
-TAB_MAPA = "🗺️ Mapa"
-TAB_CONSULTAR = "🔍 Consultar SEV"
-TAB_COMO_FUNCIONA = "📖 Como Funciona"
+TAB_RESUMO = "Resumo"
+TAB_MAPA = "Mapa"
+TAB_CONSULTAR = "Consultar SEV"
+TAB_COMO_FUNCIONA = "Como Funciona"
 
 # ── Separador Resumo ──
 RESUMO_INTRO = (
@@ -85,7 +85,7 @@ O sistema usa **machine learning** para:
 """
 
 # ── Modo técnico ──
-MODO_TECNICO_LABEL = "🔧 Modo Técnico"
+MODO_TECNICO_LABEL = "Modo Técnico"
 MODO_TECNICO_HELP = (
     "Activar para ver métricas detalhadas, matrizes de confusão, "
     "importância das variáveis e informação sobre os modelos."
