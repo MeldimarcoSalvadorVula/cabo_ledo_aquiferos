@@ -233,7 +233,19 @@ A importância por permutação mede quanto a accuracy diminui quando uma variá
 | 9 | `log10_rho_T` | 0,0040 (± 0,006) |
 | 10 | `base_2` | 0,0033 (± 0,006) |
 
-> **Leitura:** Em T2, a resistividade da 3.ª camada (`log10_rho_3`) domina com importância de 0,231 — cinco vezes mais do que qualquer outra variável. Isto é coerente: a 3.ª camada corresponde tipicamente ao aquífero principal nos cenários simulados.
+> **Leitura:** Em T2, a resistividade da 3.ª camada (`log10_rho_3`) domina com importância de 0,231 — cinco vezes mais do que qualquer outra variável. Isto é coerente: a 3.ª camada corresponde ao aquífero principal em **72,7% das SEVs com aquífero** (810/1 114). As camadas 2 e 4 são aquífero em apenas 16,1% e 11,2% dos casos.
+>
+> **Ressalva:** Esta concentração reflecte a estratigrafia regular do simulador (5 camadas fixas, aquífero quase sempre na camada 3). Numa geologia real, com sequências mais variadas, o modelo poderá depender menos de `log10_rho_3` e mais de variáveis de perfil global. A tabela abaixo confirma que T2 é menos preciso quando o aquífero não está na camada 3.
+
+**Desempenho de T2 por posição do aquífero (conjunto de teste, RF ctx0):**
+
+| Posição do aquífero | n (teste) | Accuracy T2 | n (total) |
+|---------------------|-----------|-------------|-----------|
+| Camada 2 | 41 | 48,8% | 179 |
+| Camada 3 | 151 | 78,1% | 810 |
+| Camada 4 | 32 | 65,6% | 125 |
+
+> A accuracy cai de 78% (camada 3) para 49% (camada 2) e 66% (camada 4), confirmando que o modelo está muito dependente do padrão com aquífero na 3.ª camada.
 
 #### Importância de Gini (secundária)
 
@@ -332,7 +344,12 @@ A calibração ajusta as probabilidades para que reflictam a confiança real: se
 | T1_rf_ctx0 | 0,1563 | **0,1470** | 0,0560 | **0,0198** |
 | T2_rf_ctx0 | 0,3550 | **0,3349** | 0,1229 | **0,0598** |
 
-> **Leitura:** O Brier score mede a qualidade das probabilidades (0 = perfeito, 1 = pior); o ECE (Expected Calibration Error) mede o desvio médio entre a confiança declarada e a accuracy real. A calibração reduz o ECE de T1 em 65% (0,056 → 0,020) e o de T2 em 51% (0,123 → 0,060). As métricas da tabela 10.1 referem-se aos **modelos não calibrados**.
+> **Definições e notas:**
+> - **Brier score multiclasse:** Média de Σᵢ (pᵢ − yᵢ)² sobre as amostras, onde pᵢ é a probabilidade prevista e yᵢ é 1 para a classe real e 0 para as restantes. Varia de 0 (perfeito) a 2 no pior caso teórico (K classes); valores típicos ficam abaixo de 1.
+> - **ECE (Expected Calibration Error):** Medido com 10 bins de confiança: média ponderada de |accuracy − confiança| por bin.
+> - Ambas as métricas são calculadas no **conjunto de teste** (300 SEVs para T2, 1 500 camadas para T1).
+> - A calibração reduz o ECE de T1 em 65% (0,056 → 0,020) e o de T2 em 51% (0,123 → 0,060). Com 300 SEVs em T2, a redução do ECE é indicativa mas pode ter variância apreciável; com mais dados de validação a estimativa seria mais robusta.
+> - As métricas da tabela 10.1 referem-se aos **modelos não calibrados**.
 
 ### 7.4. Abordagem de Duas Etapas (T3)
 
@@ -351,6 +368,8 @@ Para estimar a profundidade do aquífero, o sistema oferece **duas abordagens**:
 | Baseline (média) | 9,835 | — | — |
 
 > As duas etapas produzem erros menores na maioria dos casos (83,0% dentro de ±3 m), mas quando escolhem a camada errada, o erro é grande — o que reduz o R². **Nenhuma abordagem "vence" em todos os critérios.** O R² mais alto da abordagem directa não significa maior utilidade prática.
+
+**Distribuição do erro (T3 directa, conjunto de teste):** O P50 do erro absoluto é 2,2 m, mas o P85 é 8,3 m e o P90 é 9,7 m. Isto significa que o intervalo ±3 m só cobre 60% dos casos. O dashboard usa ±8 m no hover (cobertura ~83%), que é mais honesto do que ±3 m.
 
 ---
 
@@ -458,7 +477,7 @@ O LOSO avalia a **generalização a cenários geológicos desconhecidos**. Para 
 
 **40 furos** corresponderam a SEVs: **6 no grupo de teste** e **34 no grupo de treino** (resultados optimistas — SEVs vistas durante o treino).
 
-O potencial verdadeiro é o **y_Potencial da SEV** (não derivado do caudal — ver nota abaixo). Os critérios de aprovação são: (i) MAE do topo do aquífero e % a ±3 m; (ii) classe de água medida pelo SDT vs a da SEV.
+O potencial verdadeiro é o **y_Potencial da SEV** (não derivado do caudal — ver nota abaixo). Os critérios de aprovação são: (i) MAE do topo do aquífero e % a ±3 m; (ii) classe de água medida pelo SDT do furo vs a classe verdadeira da SEV (`y_Water_Quality_Best`), excluindo SEVs sem aquífero.
 
 **Tabela — Furos no grupo de teste (n=6):**
 
@@ -473,12 +492,12 @@ O potencial verdadeiro é o **y_Potencial da SEV** (não derivado do caudal — 
 
 **Métricas — grupo de teste (n=6):**
 - Profundidade: MAE = 2,19 m, within ±3 m = 75,0%
-- Classe de água (SDT): accuracy = 66,7%
+- Classe de água (SDT vs SEV, excluindo sem_aquifero): accuracy = 100% (n=4). FS12 e FS23 excluídos: a SEV diz "sem_aquifero" (y_Has_Aquifer=0), logo a classe de água da SEV não é comparável com a água encontrada no furo.
 - Erros de potencial: 2 erros medio→baixo (FS01, FS15); **0 erros graves** (baixo↔alto)
 
 **Métricas — grupo de treino (n=34, optimista):**
 - Profundidade: MAE = 1,52 m, within ±3 m = 88,0%
-- Classe de água (SDT): accuracy = 80,0%
+- Classe de água (SDT vs SEV, excluindo sem_aquifero): accuracy = 96,0% (n=25). 5 furos excluídos por sem_aquifero.
 
 **Caudal como indicador (não como verdade):**
 Correlação de Spearman entre caudal e potencial previsto (ordinal 0/1/2):
@@ -550,7 +569,7 @@ Destinado ao **público geral e técnicos não especializados**. Usa linguagem a
 
 #### Mapa
 - Mapa OpenStreetMap centrado em Cabo Ledo com pontos coloridos (verde/amarelo/vermelho)
-- Hover com frase do tipo: *"Potencial ALTO. Água a cerca de 18 m (±3 m). Qualidade provável: doce. Confiança: 82%."*
+- Hover com frase do tipo: *"Potencial ALTO. Água a cerca de 18 m (±8 m). Qualidade provável: doce. Confiança: 82%."*
 - Legenda: "Localização esquemática (coordenadas fictícias)"
 
 #### Consultar um Ponto
@@ -604,7 +623,7 @@ O sistema gera **6 figuras estáticas** em `resultados/figuras/`:
 
 ### Figura 5 — Importância das Variáveis T1 (`05_importancia_T1.png`)
 
-**O que mostra:** Top 15 variáveis do RF (importância de Gini). `log10_Resistivity` é a mais importante (0,159), seguida por `Longitudinal_Conductance_S` (0,104) e `Layer_Index` (0,086). Ver secção 5.3 para a importância por permutação, que é mais fiável.
+**O que mostra:** Top 15 variáveis do RF (importância por **permutação** no conjunto de teste). `log10_Resistivity` domina (0,092), seguida por `Layer_Index` (0,074) e `Transverse_Resistance_Ohm_m2` (0,022). A permutação é mais fiável do que a importância de Gini (ver secção 5.3).
 
 ### Figura 6 — LOSO por Cenário (`06_loso_cenarios.png`)
 
