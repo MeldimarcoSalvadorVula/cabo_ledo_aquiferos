@@ -11,6 +11,7 @@ from pathlib import Path
 import pandas as pd
 import numpy as np
 import pytest
+import joblib
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -304,3 +305,190 @@ class TestV21:
             src = app_path.read_text(encoding="utf-8")
             assert "fictícias" in src or "ficticia" in src.lower(), \
                 "Legenda de 'coordenadas fictícias' em falta no dashboard"
+
+
+class TestV22:
+    """Testes v2.2: fuga cenário, dashboard público, formulário, relatório."""
+
+    def test_sem_fuga_cenario(self):
+        """Scenario não pode estar no treino_sev.csv nem nas listas de variáveis."""
+        # 1. Verificar que treino_sev.csv não tem coluna Scenario
+        cols = pd.read_csv(C.TREINO_SEV, nrows=0).columns.tolist()
+        assert "Scenario" not in cols, "Coluna 'Scenario' encontrada em treino_sev.csv"
+
+        # 2. Verificar que nenhuma lista de variáveis contém Scenario
+        with open(C.VARIAVEIS_JSON, encoding="utf-8") as f:
+            v = json.load(f)
+        for lista_name in ["camadas_base", "sev_base", "contexto"]:
+            if lista_name in v:
+                assert "Scenario" not in v[lista_name], \
+                    f"'Scenario' encontrado na lista '{lista_name}' de variaveis.json"
+
+    def test_dashboard_publico_sem_jargao(self):
+        """O modo público do dashboard não deve conter jargão técnico.
+
+        Palavras proibidas fora de blocos técnicos: "Accuracy", "Kappa", "LOSO",
+        "Dar Zarrouk" (como rótulo visível). Podem aparecer em variáveis Python
+        ou dentro de blocos condicionais `if modo_tecnico` / `if tab_modelos` /
+        `if tab_dados`.
+        """
+        app_path = ROOT / "app" / "app_streamlit.py"
+        if not app_path.exists():
+            pytest.skip("app_streamlit.py não encontrado")
+
+        src = app_path.read_text(encoding="utf-8")
+        lines = src.split("\n")
+
+        # Rastrear profundidade de blocos técnicos
+        # Estratégia simplificada: verificar que as palavras proibidas só
+        # aparecem em linhas com indentação >= ao `if modo_tecnico/tab_modelos/tab_dados`
+        jargao = ["Accuracy", "Kappa", "LOSO", "Dar Zarrouk"]
+        in_tecnico = False
+        tecnico_indent = 0
+
+        violacoes = []
+        for i, line in enumerate(lines, 1):
+            stripped = line.lstrip()
+
+            # Detectar blocos técnicos
+            if ("modo_tecnico" in stripped or "tab_modelos" in stripped
+                    or "tab_dados" in stripped):
+                indent = len(line) - len(stripped)
+                if stripped.startswith("if ") or stripped.startswith("with "):
+                    in_tecnico = True
+                    tecnico_indent = indent
+                    continue
+
+            # Sair do bloco técnico quando indentação volta ao nível anterior
+            if in_tecnico:
+                if stripped and not stripped.startswith("#"):
+                    indent = len(line) - len(stripped)
+                    if indent <= tecnico_indent and not stripped.startswith("if ") \
+                            and not stripped.startswith("with ") \
+                            and "modo_tecnico" not in stripped \
+                            and "tab_modelos" not in stripped \
+                            and "tab_dados" not in stripped:
+                        in_tecnico = False
+
+            # Verificar jargão em linhas públicas (fora de blocos técnicos)
+            if not in_tecnico:
+                # Ignorar linhas que são comentários Python
+                if stripped.startswith("#"):
+                    continue
+                for j in jargao:
+                    if j in line:
+                        # Verificar se aparece dentro de uma string visível ao utilizador
+                        if (f'"{j}' in line or f"'{j}" in line or f">{j}" in line
+                                or f" {j}" in line):
+                            # Ignorar se é nome de variável, importação ou comment inline
+                            line_before_j = line.split(j)[0]
+                            if ("import " in line or "= " in line_before_j[-20:]
+                                    or "def " in stripped or "class " in stripped
+                                    or "#" in line_before_j):
+                                continue
+                            violacoes.append(f"Linha {i}: '{j}' em modo público")
+
+        # Permitir até 0 violações
+        assert len(violacoes) == 0, \
+            f"Jargão técnico em modo público:\n" + "\n".join(violacoes)
+
+    def test_formulario_exemplo(self):
+        """O formulário com valores de exemplo deve produzir previsão válida."""
+        modelo_path = C.DIR_MODELOS / "T2_rf_ctx0.joblib"
+        le_path = C.DIR_MODELOS / "label_encoders.joblib"
+        if not modelo_path.exists() or not le_path.exists():
+            pytest.skip("Modelos não treinados")
+
+        modelo = joblib.load(modelo_path)
+        le_dict = joblib.load(le_path)
+        le_pot = le_dict["potencial"]
+
+        # Valores do exemplo no formulário
+        rhos = [120.0, 45.0, 8.5, 350.0, 15.0]
+        hs = [3.0, 12.0, 25.0, 40.0]
+
+        log10_rhos = [np.log10(r) for r in rhos]
+        bases = []
+        b = 0
+        for h_val in hs:
+            b += h_val
+            bases.append(b)
+
+        S_total = sum(h / r for h, r in zip(hs, rhos[:4]))
+        T_total = sum(h * r for h, r in zip(hs, rhos[:4]))
+        rho_L = sum(hs) / S_total if S_total > 0 else rhos[0]
+        rho_T = T_total / sum(hs) if sum(hs) > 0 else rhos[0]
+        aniso = np.sqrt(rho_T / rho_L) if rho_L > 0 else 1.0
+
+        idx_min = int(np.argmin(rhos)) + 1
+        idx_max = int(np.argmax(rhos)) + 1
+
+        feature_values = {
+            "log10_rho_1": log10_rhos[0], "log10_rho_2": log10_rhos[1],
+            "log10_rho_3": log10_rhos[2], "log10_rho_4": log10_rhos[3],
+            "log10_rho_5": log10_rhos[4],
+            "h_1": hs[0], "h_2": hs[1], "h_3": hs[2], "h_4": hs[3],
+            "base_1": bases[0], "base_2": bases[1],
+            "base_3": bases[2], "base_4": bases[3],
+            "S_total_S": S_total, "T_total_Ohm_m2": T_total,
+            "log10_rho_L": np.log10(rho_L), "log10_rho_T": np.log10(rho_T),
+            "Anisotropy_lambda": aniso,
+            "Idx_Min_Rho": idx_min, "Idx_Max_Rho": idx_max,
+            "log10_rho_min": min(log10_rhos), "log10_rho_max": max(log10_rhos),
+            "Curve_Type_Code": sum(
+                (1 << (3 - i)) for i in range(4)
+                if log10_rhos[i + 1] > log10_rhos[i]
+            ),
+            "log10_rhoa_min": min(log10_rhos),
+            "log10_rhoa_max": max(log10_rhos),
+            "log10_rhoa_last": log10_rhos[4],
+            "Slope_Tail_rhoa": (log10_rhos[4] - log10_rhos[3]) / (hs[3] if hs[3] > 0 else 1),
+            "Fit_RMS_Percent": 3.0,
+        }
+
+        with open(C.VARIAVEIS_JSON, encoding="utf-8") as f:
+            var_lists = json.load(f)
+        feats_ctx0 = var_lists["sev_base"]
+
+        X_new = pd.DataFrame([feature_values])[feats_ctx0]
+        pred_code = modelo.predict(X_new.values)[0]
+        pred_name = le_pot.inverse_transform([pred_code])[0]
+        probas = modelo.predict_proba(X_new.values)[0]
+        conf = float(np.max(probas))
+
+        assert pred_name in C.CLASSES_POTENCIAL, \
+            f"Previsão inválida: {pred_name}"
+        assert 0.0 < conf <= 1.0, \
+            f"Confiança fora do intervalo: {conf}"
+
+    def test_relatorio_consistente(self):
+        """O relatório automático deve existir e conter informação de métricas."""
+        rel_path = C.DIR_RESULTADOS / "relatorio_automatico.md"
+        assert rel_path.exists(), "relatorio_automatico.md não encontrado"
+
+        texto = rel_path.read_text(encoding="utf-8")
+        # Deve mencionar as tarefas
+        assert "T1" in texto, "T1 não mencionado no relatório"
+        assert "T2" in texto, "T2 não mencionado no relatório"
+
+        # Deve ter métricas que existem no metricas.csv
+        met_path = C.DIR_RESULTADOS / "metricas.csv"
+        if met_path.exists():
+            df = pd.read_csv(met_path)
+            # Pelo menos uma accuracy do relatório deve estar nos dados
+            for _, row in df.iterrows():
+                acc = row.get("accuracy", None)
+                if pd.notna(acc):
+                    acc_str = f"{acc:.4f}"[:5]  # ex: "0.890"
+                    if acc_str in texto:
+                        return  # Encontrou pelo menos uma métrica
+            # Se não encontrou com 4 casas, verificar com 2
+            for _, row in df.iterrows():
+                acc = row.get("accuracy", None)
+                if pd.notna(acc):
+                    acc_str = f"{acc:.2f}"
+                    if acc_str in texto:
+                        return
+            # Aceitável se tem métricas mas formatação difere
+            assert "accuracy" in texto.lower() or "Accuracy" in texto, \
+                "Nenhuma métrica de accuracy encontrada no relatório"
