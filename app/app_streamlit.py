@@ -61,7 +61,6 @@ def section(title, icon_name, subtitle=None):
 
 
 # ── CSS + Fonts ─────────────────────────────────────────────────────────────────
-# Usa CSS custom properties para adaptar-se automaticamente a light/dark mode
 st.markdown("""
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap"
       rel="stylesheet">
@@ -69,88 +68,19 @@ st.markdown("""
       rel="stylesheet">
 """, unsafe_allow_html=True)
 
+# Detectar se está em dark mode via Streamlit
+_is_dark = False
+try:
+    import streamlit.components.v1 as _comp
+    # Heurística: background escuro = dark mode
+    _bg = st.get_option("theme.backgroundColor") or "#F2F6FB"
+    # Se o primeiro byte (R) for < 0x60, é escuro
+    _r = int(_bg.lstrip("#")[:2], 16) if _bg.startswith("#") else 200
+    _is_dark = _r < 96
+except Exception:
+    pass
+
 st.markdown("""<style>
-/* ── VARIÁVEIS DE TEMA (light & dark) ── */
-:root {
-    --bg-primary: #FFFFFF;
-    --bg-secondary: #F2F6FB;
-    --bg-tertiary: #E8EEF5;
-    --bg-hero: #0d2137;
-    --text-primary: #0E1C2B;
-    --text-secondary: #3D5068;
-    --text-muted: #5A7089;
-    --text-faint: #8A9BB0;
-    --border-color: #D6DEE8;
-    --border-hover: #B8C5D4;
-    --accent: #1F6FB2;
-    --accent-soft: rgba(31,111,178,0.08);
-    --accent-icon: #5eb8ff;
-    --shadow-sm: 0 1px 2px rgba(14,28,43,0.05);
-    --shadow-md: 0 2px 8px rgba(14,28,43,0.08);
-    --warn-bg: #fffbeb;
-    --warn-border: #e5d5a0;
-    --warn-text: #78640a;
-    --warn-icon: #a38c14;
-    --info-bg: #EBF3FC;
-    --info-border: #B3D1EE;
-    --info-text: #1A4A73;
-}
-
-/* Dark mode overrides */
-@media (prefers-color-scheme: dark) {
-    :root {
-        --bg-primary: #0E1C2B;
-        --bg-secondary: #162335;
-        --bg-tertiary: #1E2F44;
-        --bg-hero: #060E18;
-        --text-primary: #E8EEF5;
-        --text-secondary: #B8C5D4;
-        --text-muted: #8A9BB0;
-        --text-faint: #5A7089;
-        --border-color: #1E2F44;
-        --border-hover: #2E4460;
-        --accent: #3B9EDE;
-        --accent-soft: rgba(59,158,222,0.12);
-        --accent-icon: #7CC4F5;
-        --shadow-sm: 0 1px 2px rgba(0,0,0,0.25);
-        --shadow-md: 0 2px 8px rgba(0,0,0,0.35);
-        --warn-bg: #1c1a0f;
-        --warn-border: #5c4f1e;
-        --warn-text: #d4b94e;
-        --warn-icon: #c9a51e;
-        --info-bg: #0C1929;
-        --info-border: #1A4A73;
-        --info-text: #7CB8E8;
-    }
-}
-
-/* Streamlit dark mode class (fallback) */
-[data-testid="stAppViewContainer"][data-theme="dark"],
-.stApp[data-theme="dark"] {
-    --bg-primary: #0E1C2B;
-    --bg-secondary: #162335;
-    --bg-tertiary: #1E2F44;
-    --bg-hero: #060E18;
-    --text-primary: #E8EEF5;
-    --text-secondary: #B8C5D4;
-    --text-muted: #8A9BB0;
-    --text-faint: #5A7089;
-    --border-color: #1E2F44;
-    --border-hover: #2E4460;
-    --accent: #3B9EDE;
-    --accent-soft: rgba(59,158,222,0.12);
-    --accent-icon: #7CC4F5;
-    --shadow-sm: 0 1px 2px rgba(0,0,0,0.25);
-    --shadow-md: 0 2px 8px rgba(0,0,0,0.35);
-    --warn-bg: #1c1a0f;
-    --warn-border: #5c4f1e;
-    --warn-text: #d4b94e;
-    --warn-icon: #c9a51e;
-    --info-bg: #0C1929;
-    --info-border: #1A4A73;
-    --info-text: #7CB8E8;
-}
-
 /* ── BASE ── */
 html, body, [class*="css"] {
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
@@ -161,83 +91,81 @@ html, body, [class*="css"] {
 
 /* ── Hero banner ── */
 .hero {
-    background: var(--bg-hero);
+    background: linear-gradient(135deg, #0d2137 0%, #163a5c 100%);
     color: #f1f5f9;
-    padding: 20px 24px;
+    padding: 22px 26px;
     border-radius: 10px;
-    margin-bottom: 10px;
+    margin-bottom: 12px;
     display: flex;
     align-items: center;
     gap: 16px;
-    border-left: 4px solid var(--accent);
+    border: 1px solid rgba(31,111,178,0.3);
+    box-shadow: 0 2px 12px rgba(13,33,55,0.15);
 }
 .hero-icon {
     width: 48px; height: 48px; min-width: 48px;
-    background: rgba(26,111,180,0.15);
+    background: rgba(31,111,178,0.2);
     border-radius: 10px;
     display: flex; align-items: center; justify-content: center;
+    border: 1px solid rgba(31,111,178,0.3);
 }
-.hero-icon .material-symbols-rounded { font-size: 26px; color: var(--accent-icon); }
+.hero-icon .material-symbols-rounded { font-size: 26px; color: #5eb8ff; }
 .hero-text h1 {
-    color: #fff; margin: 0;
+    color: #ffffff; margin: 0;
     font-size: 1.15rem; font-weight: 600;
     letter-spacing: -0.01em; line-height: 1.4;
 }
 .hero-text p {
-    color: #94a3b8; margin: 4px 0 0;
+    color: #a3bdd4; margin: 4px 0 0;
     font-size: 0.78rem; font-weight: 400;
     letter-spacing: 0.01em; line-height: 1.5;
 }
 
 /* ── Disclaimer ── */
 .disclaimer {
-    background: var(--warn-bg);
-    border: 1px solid var(--warn-border);
+    background: rgba(245,158,11,0.08);
+    border: 1px solid rgba(245,158,11,0.3);
     border-radius: 8px;
     padding: 10px 16px;
     margin-bottom: 14px;
     font-size: 0.8rem;
-    color: var(--warn-text);
     display: flex;
     align-items: center;
     gap: 10px;
     line-height: 1.55;
 }
 .disclaimer .material-symbols-rounded {
-    font-size: 18px; color: var(--warn-icon); flex-shrink: 0;
+    font-size: 18px; color: #f59e0b; flex-shrink: 0;
 }
 
 /* ── KPI cards ── */
 [data-testid=stMetric] {
-    background: var(--bg-primary);
     border-radius: 8px;
     padding: 16px 18px 14px;
-    box-shadow: var(--shadow-sm);
-    border: 1px solid var(--border-color);
+    border: 1px solid rgba(31,111,178,0.15);
     transition: box-shadow 0.15s ease, border-color 0.15s ease;
 }
 [data-testid=stMetric]:hover {
-    box-shadow: var(--shadow-md);
-    border-color: var(--border-hover);
+    border-color: rgba(31,111,178,0.35);
+    box-shadow: 0 2px 8px rgba(31,111,178,0.1);
 }
 [data-testid=stMetricLabel] {
     font-size: 0.68rem !important;
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.06em;
-    color: var(--text-muted) !important;
+    opacity: 0.65;
 }
 [data-testid=stMetricValue] {
     font-size: 1.3rem !important;
     font-weight: 700;
-    color: var(--text-primary) !important;
 }
 
 /* ── Tabs ── */
 .stTabs [data-baseweb="tab-list"] {
     gap: 0;
     background: transparent;
-    border-bottom: 1px solid var(--border-color);
+    border-bottom: 1px solid rgba(128,128,128,0.2);
     padding: 0;
     margin-bottom: 8px;
 }
@@ -246,18 +174,18 @@ html, body, [class*="css"] {
     padding: 10px 20px;
     font-weight: 500;
     font-size: 0.84rem;
-    color: var(--text-muted);
+    opacity: 0.6;
     border-bottom: 2px solid transparent;
     margin-bottom: -1px;
     background: transparent !important;
     white-space: nowrap;
-    transition: color 0.15s ease;
+    transition: opacity 0.15s ease;
 }
-.stTabs [data-baseweb="tab"]:hover { color: var(--text-secondary); }
+.stTabs [data-baseweb="tab"]:hover { opacity: 0.85; }
 .stTabs [aria-selected="true"] {
-    color: var(--accent) !important;
+    opacity: 1 !important;
     font-weight: 600;
-    border-bottom-color: var(--accent) !important;
+    border-bottom-color: #1F6FB2 !important;
     background: transparent !important;
     box-shadow: none !important;
 }
@@ -266,34 +194,29 @@ html, body, [class*="css"] {
 .section-header {
     font-size: 0.92rem;
     font-weight: 600;
-    color: var(--text-primary);
     padding: 0 0 8px 0;
     margin: 6px 0 14px 0;
-    border-bottom: 1px solid var(--border-color);
+    border-bottom: 1px solid rgba(128,128,128,0.2);
     display: flex;
     align-items: center;
     line-height: 1;
 }
 .section-header .material-symbols-rounded {
     font-size: 18px; line-height: 1; vertical-align: middle;
-    color: var(--accent);
+    color: #1F6FB2;
 }
 .section-sub {
     font-weight: 400;
-    color: var(--text-faint);
+    opacity: 0.5;
     font-size: 0.78rem;
     margin-left: 8px;
 }
 
 /* ── Sidebar ── */
-[data-testid="stSidebar"] {
-    background: var(--bg-secondary) !important;
-    border-right: 1px solid var(--border-color);
-}
 .sidebar-brand {
     display: flex; align-items: center; gap: 12px;
     padding: 4px 0 16px;
-    border-bottom: 1px solid var(--border-color);
+    border-bottom: 1px solid rgba(128,128,128,0.2);
     margin-bottom: 18px;
 }
 .sidebar-brand-icon {
@@ -308,29 +231,27 @@ html, body, [class*="css"] {
 }
 .sidebar-brand-text {
     font-size: 0.88rem; font-weight: 600;
-    color: var(--text-primary);
     line-height: 1.25;
 }
 .sidebar-brand-text span {
     font-size: 0.7rem; font-weight: 400;
-    color: var(--text-muted);
+    opacity: 0.6;
     display: block; margin-top: 2px;
 }
 .sidebar-section {
     font-size: 0.65rem; font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.08em;
-    color: var(--text-faint);
+    opacity: 0.5;
     margin: 20px 0 8px;
     display: flex; align-items: center; gap: 5px;
     line-height: 1;
 }
 .sidebar-section .material-symbols-rounded {
-    font-size: 13px; color: var(--text-faint); line-height: 1;
+    font-size: 13px; opacity: 0.7; line-height: 1;
 }
 .sidebar-stat {
-    background: var(--bg-primary);
-    border: 1px solid var(--border-color);
+    border: 1px solid rgba(128,128,128,0.2);
     border-radius: 8px;
     padding: 11px 14px;
     margin-top: 8px;
@@ -340,72 +261,61 @@ html, body, [class*="css"] {
 }
 .sidebar-stat-label {
     font-size: 0.76rem;
-    color: var(--text-muted);
+    opacity: 0.6;
 }
 .sidebar-stat-value {
     font-size: 0.88rem; font-weight: 700;
-    color: var(--text-primary);
 }
 .sidebar-footer {
     padding: 12px 0 0;
     margin-top: 16px;
-    border-top: 1px solid var(--border-color);
+    border-top: 1px solid rgba(128,128,128,0.2);
     font-size: 0.72rem;
-    color: var(--text-faint);
+    opacity: 0.5;
     line-height: 1.5;
 }
 
 /* ── Info box ── */
 .info-box {
-    background: var(--info-bg);
-    border: 1px solid var(--info-border);
+    background: rgba(31,111,178,0.06);
+    border: 1px solid rgba(31,111,178,0.2);
     border-radius: 8px;
     padding: 12px 16px;
     margin: 10px 0;
     font-size: 0.82rem;
-    color: var(--info-text);
     display: flex;
     align-items: flex-start;
     gap: 10px;
     line-height: 1.6;
 }
 .info-box .material-symbols-rounded {
-    font-size: 18px; color: var(--accent); margin-top: 1px; flex-shrink: 0;
+    font-size: 18px; color: #1F6FB2; margin-top: 1px; flex-shrink: 0;
 }
 
 /* ── Misc ── */
 [data-testid="stDataFrame"] {
     border-radius: 8px; overflow: hidden;
-    border: 1px solid var(--border-color);
+    border: 1px solid rgba(128,128,128,0.2);
 }
 [data-testid="stDownloadButton"] button {
-    background: var(--bg-primary) !important;
-    border: 1px solid var(--border-color) !important;
-    color: var(--text-primary) !important;
+    border: 1px solid rgba(128,128,128,0.25) !important;
     font-weight: 500 !important;
     font-size: 0.8rem !important;
     border-radius: 8px !important;
     transition: all 0.15s ease !important;
 }
 [data-testid="stDownloadButton"] button:hover {
-    border-color: var(--accent) !important;
-    box-shadow: var(--shadow-sm) !important;
+    border-color: #1F6FB2 !important;
 }
 hr {
-    border-color: var(--border-color) !important;
+    border-color: rgba(128,128,128,0.2) !important;
     margin: 18px 0 !important;
     opacity: 1 !important;
 }
 #MainMenu { visibility: hidden; }
 footer { visibility: hidden; }
 [data-testid=stHeader] {
-    background: rgba(242,246,251,0.9);
     backdrop-filter: blur(8px);
-}
-@media (prefers-color-scheme: dark) {
-    [data-testid=stHeader] {
-        background: rgba(14,28,43,0.9);
-    }
 }
 
 /* ── Potencial card ── */
@@ -415,6 +325,7 @@ footer { visibility: hidden; }
     text-align: center;
     color: white;
     margin-bottom: 16px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.15);
 }
 .pot-card-label {
     font-size: 0.72rem;
@@ -436,11 +347,11 @@ footer { visibility: hidden; }
     justify-content: space-between;
     align-items: center;
     padding: 8px 0;
-    border-bottom: 1px solid var(--border-color);
+    border-bottom: 1px solid rgba(128,128,128,0.15);
     font-size: 0.84rem;
 }
-.detail-label { color: var(--text-muted); }
-.detail-value { color: var(--text-primary); font-weight: 600; }
+.detail-label { opacity: 0.6; }
+.detail-value { font-weight: 600; }
 
 /* ── Responsive ── */
 @media (max-width: 768px) {
@@ -455,27 +366,35 @@ footer { visibility: hidden; }
 
 
 # ── Plotly helper ───────────────────────────────────────────────────────────────
+# Cores adaptativas: Plotly não lê CSS vars, por isso usamos a detecção Python
+_PLOT_TEXT = "#B8C5D4" if _is_dark else "#334155"
+_PLOT_GRID = "rgba(255,255,255,0.08)" if _is_dark else "rgba(0,0,0,0.06)"
+_PLOT_LEGEND_BG = "rgba(22,35,53,0.9)" if _is_dark else "rgba(255,255,255,0.95)"
+_PLOT_LEGEND_BORDER = "#2E4460" if _is_dark else "#D6DEE8"
+_PLOT_LEGEND_TEXT = "#B8C5D4" if _is_dark else "#475569"
+
+
 def plotly_layout(fig, height=380, **kwargs):
     """Aplica layout profissional a qualquer gráfico Plotly."""
     legend_defaults = dict(
-        bgcolor="rgba(255,255,255,0.9)",
-        bordercolor="#e2e8f0",
+        bgcolor=_PLOT_LEGEND_BG,
+        bordercolor=_PLOT_LEGEND_BORDER,
         borderwidth=1,
-        font=dict(size=11, color="#475569"),
+        font=dict(size=11, color=_PLOT_LEGEND_TEXT),
     )
     if "legend" in kwargs:
         legend_defaults.update(kwargs.pop("legend"))
     fig.update_layout(
         height=height,
         margin=dict(t=40, b=24, l=24, r=24),
-        font=dict(family="Inter, -apple-system, sans-serif", size=12, color="#334155"),
+        font=dict(family="Inter, -apple-system, sans-serif", size=12, color=_PLOT_TEXT),
         plot_bgcolor="rgba(0,0,0,0)",
         paper_bgcolor="rgba(0,0,0,0)",
         legend=legend_defaults,
         **kwargs,
     )
-    fig.update_xaxes(gridcolor="rgba(0,0,0,0.05)", zeroline=False)
-    fig.update_yaxes(gridcolor="rgba(0,0,0,0.05)", zeroline=False)
+    fig.update_xaxes(gridcolor=_PLOT_GRID, zeroline=False)
+    fig.update_yaxes(gridcolor=_PLOT_GRID, zeroline=False)
     return fig
 
 
