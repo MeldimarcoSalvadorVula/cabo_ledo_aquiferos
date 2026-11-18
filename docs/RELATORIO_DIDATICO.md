@@ -95,7 +95,7 @@ Uma **Sondagem Eléctrica Vertical (SEV)** é uma técnica de prospecção geof�
 
 A curva de campo (ρₐ vs AB/2) é submetida a um processo de **inversão numérica** que calcula o modelo de camadas 1D mais provável: quantas camadas, qual a resistividade e espessura de cada uma. No nosso sistema, usamos um modelo fixo de **5 camadas** (4 camadas + substrato semi-infinito).
 
-A inversão introduz incerteza (erro típico de ±20–40% nas camadas intermédias), que é uma das razões pelas quais o machine learning é útil — pode aprender a lidar com esta incerteza de forma probabilística.
+A inversão introduz incerteza (erro típico de ±20–40% nas camadas intermédias); o erro da inversão é uma das fontes de ambiguidade que o modelo tem de tolerar.
 
 > **Nota importante:** O sistema recebe o perfil **já invertido** (5 camadas com resistividade e espessura). Para aplicar o sistema a uma SEV real de campo, é necessário primeiro fazer a inversão 1D com software próprio (por exemplo IPI2Win, IX1D, ou pyGIMLi) e introduzir o resultado no dashboard.
 
@@ -163,7 +163,7 @@ Cada linha resume **uma SEV inteira** com estatísticas agregadas do perfil de 5
 | Variável | O Que Mede | Importância |
 |----------|-----------|-------------|
 | `Layer_Index` | Posição da camada (1–5) | Ajuda a contextualizar — camadas superficiais vs profundas |
-| `log10_Resistivity` | Logaritmo da resistividade | **A variável mais importante** (importância Gini = 0,182) — discrimina directamente os tipos de rocha/água |
+| `log10_Resistivity` | Logaritmo da resistividade | **A variável mais importante** (importância permutação = 0,092; Gini = 0,159) — discrimina directamente os tipos de rocha/água |
 | `Layer_Top_Depth_m` | Profundidade do topo (m) | Indica se o aquífero é raso ou profundo |
 | `Layer_Thickness_m` | Espessura da camada (m) | Camadas mais espessas de areia saturada = maior potencial |
 | `Is_Substrate` | Se é a última camada (0/1) | O substrato tem comportamento diferente na inversão |
@@ -197,27 +197,67 @@ Cada linha resume **uma SEV inteira** com estatísticas agregadas do perfil de 5
 | `Slope_Tail_rhoa` | Inclinação do ramo final da curva — indica o substrato |
 | `Fit_RMS_Percent` | Erro do ajuste da inversão (%) |
 
-### 5.3. Importância das Variáveis (T1, Random Forest)
+### 5.3. Importância das Variáveis
 
-Ranking das 15 variáveis mais importantes para a classificação de camadas (de `resultados/importancia_variaveis.csv`):
+#### Importância por Permutação (principal)
 
-| Posição | Variável | Importância (Gini) |
-|---------|----------|-------------------|
-| 1 | `log10_Resistivity` | 0,182 |
-| 2 | `Longitudinal_Conductance_S` | 0,098 |
-| 3 | `Layer_Index` | 0,090 |
-| 4 | `Transverse_Resistance_Ohm_m2` | 0,084 |
-| 5 | `Layer_Thickness_m` | 0,075 |
-| 6 | `Layer_Top_Depth_m` | 0,064 |
-| 7 | `Resistivity_Gradient_Below` | 0,062 |
-| 8 | `Rho_Rel_To_Profile_Median` | 0,056 |
-| 9 | `Cumulative_S_Above` | 0,056 |
-| 10 | `Log_Contrast_Below` | 0,047 |
-| 11 | `Resistivity_Gradient_Above` | 0,037 |
-| 12 | `Log_Contrast_Above` | 0,037 |
-| 13 | `Rho_Rank_In_Profile` | 0,028 |
-| 14 | `Is_Substrate` | 0,024 |
-| 15 | `Dist_Costa_m` | 0,021 |
+A importância por permutação mede quanto a accuracy diminui quando uma variável é embaralhada aleatoriamente no conjunto de **teste**. É mais fiável do que a importância de Gini porque não favorece variáveis contínuas nem infla variáveis correlacionadas.
+
+**T1 — Classificação de Camadas (RF, ctx0, top 10):**
+
+| Pos. | Variável | Importância (± std) |
+|------|----------|-------------------|
+| 1 | `log10_Resistivity` | 0,0915 (± 0,006) |
+| 2 | `Layer_Index` | 0,0740 (± 0,004) |
+| 3 | `Transverse_Resistance_Ohm_m2` | 0,0216 (± 0,005) |
+| 4 | `Resistivity_Gradient_Below` | 0,0181 (± 0,003) |
+| 5 | `Log_Contrast_Below` | 0,0173 (± 0,004) |
+| 6 | `Cumulative_S_Above` | 0,0166 (± 0,004) |
+| 7 | `Longitudinal_Conductance_S` | 0,0147 (± 0,003) |
+| 8 | `Layer_Top_Depth_m` | 0,0124 (± 0,003) |
+| 9 | `Rho_Rel_To_Profile_Median` | 0,0121 (± 0,002) |
+| 10 | `Resistivity_Gradient_Above` | 0,0093 (± 0,002) |
+
+**T2 — Potencial Hidrogeológico (RF, ctx0, top 10):**
+
+| Pos. | Variável | Importância (± std) |
+|------|----------|-------------------|
+| 1 | `log10_rho_3` | 0,2307 (± 0,017) |
+| 2 | `h_3` | 0,0440 (± 0,014) |
+| 3 | `base_3` | 0,0207 (± 0,015) |
+| 4 | `log10_rho_2` | 0,0190 (± 0,009) |
+| 5 | `log10_rho_4` | 0,0170 (± 0,005) |
+| 6 | `T_total_Ohm_m2` | 0,0083 (± 0,006) |
+| 7 | `Idx_Min_Rho` | 0,0083 (± 0,003) |
+| 8 | `base_4` | 0,0040 (± 0,004) |
+| 9 | `log10_rho_T` | 0,0040 (± 0,006) |
+| 10 | `base_2` | 0,0033 (± 0,006) |
+
+> **Leitura:** Em T2, a resistividade da 3.ª camada (`log10_rho_3`) domina com importância de 0,231 — cinco vezes mais do que qualquer outra variável. Isto é coerente: a 3.ª camada corresponde tipicamente ao aquífero principal nos cenários simulados.
+
+#### Importância de Gini (secundária)
+
+> **Aviso:** A importância de Gini (Mean Decrease Impurity) favorece variáveis contínuas de alta cardinalidade e infla variáveis correlacionadas. Deve ser lida como indicador complementar, não como ranking definitivo.
+
+**T1 — Top 15 (RF, Gini):**
+
+| Pos. | Variável | Importância (Gini) |
+|------|----------|-------------------|
+| 1 | `log10_Resistivity` | 0,159 |
+| 2 | `Longitudinal_Conductance_S` | 0,104 |
+| 3 | `Layer_Index` | 0,086 |
+| 4 | `Transverse_Resistance_Ohm_m2` | 0,083 |
+| 5 | `Layer_Thickness_m` | 0,079 |
+| 6 | `Layer_Top_Depth_m` | 0,071 |
+| 7 | `Rho_Rel_To_Profile_Median` | 0,067 |
+| 8 | `Resistivity_Gradient_Below` | 0,066 |
+| 9 | `Cumulative_S_Above` | 0,065 |
+| 10 | `Log_Contrast_Below` | 0,052 |
+| 11 | `Resistivity_Gradient_Above` | 0,044 |
+| 12 | `Log_Contrast_Above` | 0,041 |
+| 13 | `Rho_Rank_In_Profile` | 0,033 |
+| 14 | `Is_Substrate` | 0,028 |
+| 15 | `Fit_RMS_Percent` | 0,023 |
 
 ### 5.4. Variáveis-Alvo (nunca usadas como input)
 
@@ -278,14 +318,21 @@ Configuração: 300 árvores, `max_depth=5`, `learning_rate=0.06` (classificaç�
 
 ### 7.3. Calibração de Probabilidades
 
-Os modelos seleccionados para calibração são submetidos a **calibração isotónica** (`CalibratedClassifierCV`, `cv=5`):
+Os melhores modelos de cada tarefa de classificação são submetidos a **calibração isotónica** (`CalibratedClassifierCV`, `cv=5`):
 
-- **T1:** O modelo calibrado é o `T1_xgb_ctx1` (XGBoost com contexto). Note-se que o melhor modelo T1 por accuracy é o RF (ctx0, 90,3%), mas o XGBoost foi o escolhido para calibração no pipeline. As métricas da tabela 10.1 referem-se aos **modelos não calibrados**. O modelo calibrado é usado internamente para gerar probabilidades mais fiáveis no dashboard.
-- **T2:** O modelo calibrado é o `T2_rf_ctx1` (Random Forest com contexto).
+- **T1:** `T1_rf_ctx0` (Random Forest, sem contexto) — o melhor por accuracy (90,3%).
+- **T2:** `T2_rf_ctx0` (Random Forest, sem contexto) — o melhor por accuracy (77,0%).
 
-A calibração ajusta as probabilidades para que reflictam a confiança real: se o modelo diz 70% de probabilidade, o resultado deve estar correcto ~70% das vezes.
+A calibração ajusta as probabilidades para que reflictam a confiança real: se o modelo diz 70% de probabilidade, o resultado deve estar correcto ~70% das vezes. Os modelos calibrados (`T1_rf_ctx0_cal`, `T2_rf_ctx0_cal`) são usados no dashboard para gerar as probabilidades e o indicador de confiança.
 
-> **Nota:** Métricas de calibração (Brier score, ECE) não são reportadas na versão actual. A implementação futura deve incluí-las para validar a qualidade da calibração.
+**Métricas de calibração** (de `resultados/brier_ece.csv`):
+
+| Modelo | Brier (antes) | Brier (depois) | ECE (antes) | ECE (depois) |
+|--------|--------------|----------------|-------------|-------------|
+| T1_rf_ctx0 | 0,1563 | **0,1470** | 0,0560 | **0,0198** |
+| T2_rf_ctx0 | 0,3550 | **0,3349** | 0,1229 | **0,0598** |
+
+> **Leitura:** O Brier score mede a qualidade das probabilidades (0 = perfeito, 1 = pior); o ECE (Expected Calibration Error) mede o desvio médio entre a confiança declarada e a accuracy real. A calibração reduz o ECE de T1 em 65% (0,056 → 0,020) e o de T2 em 51% (0,123 → 0,060). As métricas da tabela 10.1 referem-se aos **modelos não calibrados**.
 
 ### 7.4. Abordagem de Duas Etapas (T3)
 
@@ -340,7 +387,7 @@ Cada tarefa de classificação é treinada em **duas variantes** para medir o im
 | T2_xgb_ctx0 | Não | 0,7433 | 0,7098 | 0,5791 | 7,00% |
 | T2_xgb_ctx1 | Sim | 0,7433 | 0,7091 | 0,5826 | **6,00%** |
 
-Observação: a adição do contexto geográfico **não melhora as métricas globais** nestes dados. Os modelos sem contexto (ctx0) têm accuracy ligeiramente superior. Isto pode dever-se ao facto de os dados simulados não capturarem totalmente a correlação espaço-geologia que existe no terreno real.
+Observação: a adição do contexto geográfico **não melhora as métricas globais** nestes dados. Os modelos sem contexto (ctx0) têm accuracy ligeiramente superior. A razão provável é que o perfil de resistividades (5 camadas) já contém quase toda a informação que as distâncias à costa e à lagoa dariam — o simulador usa pesos de cenário por zona, mas essa influência já se reflecte nas resistividades geradas.
 
 ### 8.3. Reprodutibilidade
 
@@ -371,23 +418,23 @@ Todo o pipeline usa **semente 42** (`SEED = 42`) em todos os geradores aleatóri
 
 ### 9.2. T1 — Desempenho por Classe
 
-Precisão e recall de cada classe (modelo T1_xgb_ctx1, de `resultados/cm_T1.csv`):
+Precisão e recall de cada classe (modelo T1_rf_ctx0 — Random Forest sem contexto, de `resultados/cm_T1.csv`):
 
 | Classe | Recall | Precisão | n (teste) | Confusões principais |
 |--------|--------|----------|-----------|---------------------|
-| Areia seca | 0,989 | 0,977 | 527 | Praticamente sem confusões |
-| Areia c/ água doce | 0,759 | 0,745 | 108 | Confundida com salobra (8%) e seca (10%) |
-| Areia c/ água salobra | 0,548 | 0,671 | 93 | Confundida com argila (19%) e doce (13%) |
-| Areia c/ água salgada | 0,734 | 0,810 | 128 | Confundida com **argila (22%)** |
-| Argila | 0,883 | 0,827 | 308 | Confundida com **areia salgada (4%)** e folhelho (4%) |
-| Calcário saturado | 0,417 | 0,667 | 24 | Confundida com doce (42%) — a classe mais difícil |
-| Folhelho gipsífero | 0,974 | 0,947 | 312 | Praticamente sem confusões |
+| Areia seca | 0,985 | 0,989 | 527 | Praticamente sem confusões |
+| Areia c/ água doce | 0,796 | 0,768 | 108 | Confundida com salobra (9%), seca (6%) e calcário (6%) |
+| Areia c/ água salobra | 0,656 | 0,642 | 93 | Confundida com doce (11%), salgada (11%) e argila (12%) |
+| Areia c/ água salgada | 0,852 | 0,773 | 128 | Confundida com **argila (10%)** e salobra (5%) |
+| Argila | 0,864 | 0,890 | 308 | Confundida com **areia salgada (7%)** e salobra (4%) |
+| Calcário saturado | 0,542 | 0,650 | 24 | Confundida com doce (29%) e argila (8%) — a classe mais difícil |
+| Folhelho gipsífero | 0,965 | 0,977 | 312 | Praticamente sem confusões |
 
-> **Destaque:** A confusão argila → areia_agua_salgada (22% das argilas classificadas como salgada) e areia_agua_salgada → argila (4%) reflecte a sobreposição de resistividades entre estas duas classes (mediana 3,4 vs 1,8 Ω·m). O calcário saturado tem o pior recall (41,7%) por ter apenas 24 amostras no teste e resistividade altamente variável (8–1 166 Ω·m).
+> **Destaque:** A confusão areia_agua_salgada → argila (10% das amostras de areia salgada classificadas como argila) e argila → areia_agua_salgada (7%) reflecte a sobreposição de resistividades entre estas duas classes (mediana 3,4 vs 1,8 Ω·m). O calcário saturado tem o pior recall (54,2%) por ter apenas 24 amostras no teste e resistividade altamente variável (8–1 166 Ω·m). Comparado com o XGBoost, o RF (ctx0) melhora o recall de salobra (65,6% vs 54,8%), salgada (85,2% vs 73,4%) e calcário (54,2% vs 41,7%).
 
 ### 9.3. LOSO — Leave-One-Scenario-Out
 
-O LOSO avalia a **generalização a cenários geológicos desconhecidos**. Para cada cenário, remove-se todas as suas SEVs do treino e avalia-se nelas:
+O LOSO avalia a **generalização a cenários geológicos desconhecidos**. Para cada cenário, remove-se todas as suas SEVs do treino e avalia-se nelas. **Tarefa:** T2 (potencial, 3 classes). **Modelo:** XGBoost (ctx1). **Média:** média aritmética dos 9 cenários.
 
 | Cenário | Accuracy LOSO | Interpretação |
 |---------|---------------|---------------|
@@ -397,10 +444,10 @@ O LOSO avalia a **generalização a cenários geológicos desconhecidos**. Para 
 | aquifero_salobro | 0,6398 | Alguma ambiguidade com outros cenários |
 | sem_aquifero | 0,5000 | Difícil de distinguir de outros perfis secos |
 | calcario_aquifero | 0,4740 | Calcário varia muito em resistividade |
-| aquifero_superficial | 0,3687 | Padrão presente noutros cenários |
-| lente_agua_doce | 0,3291 | Padrão presente noutros cenários |
-| aquifero_confinado_profundo | 0,2720 | O mais difícil — padrão único, sem exposição no treino |
-| **Média** | **0,5633** | — |
+| aquifero_superficial | 0,3687 | Única fonte principal de aquífero raso — sem ele no treino, o padrão desaparece |
+| lente_agua_doce | 0,3291 | Única fonte principal de lente doce — sem ele no treino, o modelo não reconhece o padrão |
+| aquifero_confinado_profundo | 0,2720 | O mais difícil — padrão único de aquífero profundo, sem exposição no treino |
+| **Média** | **0,5633** | Média dos 9 cenários |
 
 > **Interpretação:** Os cenários com LOSO baixo (`lente_agua_doce`, `aquifero_confinado_profundo`, `aquifero_superficial`) são a **única ou principal fonte** de certos padrões de potencial alto/médio. Quando removidos do treino, o modelo nunca viu esse padrão e falha. Os cenários com LOSO alto (`cunha_salina`, `sanduiche`) têm assinaturas geofísicas tão distintas que outros cenários do treino já fornecem exemplos semelhantes.
 
@@ -409,32 +456,55 @@ O LOSO avalia a **generalização a cenários geológicos desconhecidos**. Para 
 > **⚠ Teste do pipeline com furos simulados — NÃO é validação de campo.**
 > Os furos simulados vêm do mesmo simulador que os dados de treino e não provam utilidade no terreno.
 
-**6 furos** corresponderam a SEVs (todos no grupo de **teste**, nenhum no treino).
+**40 furos** corresponderam a SEVs: **6 no grupo de teste** e **34 no grupo de treino** (resultados optimistas — SEVs vistas durante o treino).
 
-| Furo | SEV | Pred Potencial | Real (caudal) | Prof. Prevista | Prof. Real | Água | Distância ao SEV |
-|------|-----|---------------|----------------|---------------|-----------|------|-----------------|
-| FS01 | SIM1402 | baixo | alto (4,06 m³/h) | 3,5 m | 4,1 m | salobra | 138 m |
-| FS12 | SIM0905 | baixo | baixo (0,16 m³/h) | — | — | salgada | 236 m |
-| FS15 | SIM0372 | baixo | alto (6,00 m³/h) | 33,4 m | 35,6 m | salobra | 257 m |
-| FS20 | SIM0680 | baixo | médio (0,81 m³/h) | 19,1 m | 16,7 m | salobra | 138 m |
-| FS23 | SIM0276 | baixo | baixo (0,31 m³/h) | — | — | salgada | 171 m |
-| FS34 | SIM1237 | alto | alto (14,07 m³/h) | 40,0 m | 36,4 m | doce | 217 m |
+O potencial verdadeiro é o **y_Potencial da SEV** (não derivado do caudal — ver nota abaixo). Os critérios de aprovação são: (i) MAE do topo do aquífero e % a ±3 m; (ii) classe de água medida pelo SDT vs a da SEV.
 
-**Métricas (grupo teste, n=6):**
-- Profundidade: MAE = 2,19 m, ±3 m = 75,0%
-- Potencial: accuracy = 0,500, kappa = 0,250, erro grave = 33,3%
-- Grupo treino: sem furos correspondentes
+**Tabela — Furos no grupo de teste (n=6):**
 
-> O erro grave alto (33%) é esperado com n=6 — uma única classificação errada entre `baixo` e `alto` gera 33%. As distâncias furo↔SEV (138–257 m) introduzem variação lateral que explica parte das discrepâncias.
+| Furo | SEV | Potencial real | Potencial previsto | Conf. | Prof. real | Prof. prevista | Caudal | Água (SDT) |
+|------|-----|----------------|-------------------|-------|-----------|---------------|--------|-----------|
+| FS01 | SIM1402 | medio | baixo | 46,9% | 4,1 m | 3,5 m | 4,06 m³/h | salobra |
+| FS12 | SIM0905 | baixo | baixo | 90,2% | — | — | 0,16 m³/h | salgada |
+| FS15 | SIM0372 | medio | baixo | 55,2% | 35,6 m | 33,4 m | 6,00 m³/h | salobra |
+| FS20 | SIM0680 | baixo | baixo | 51,3% | 16,7 m | 19,1 m | 0,81 m³/h | salobra |
+| FS23 | SIM0276 | baixo | baixo | 79,2% | — | — | 0,31 m³/h | salgada |
+| FS34 | SIM1237 | alto | alto | 54,0% | 36,4 m | 40,0 m | 14,07 m³/h | doce |
+
+**Métricas — grupo de teste (n=6):**
+- Profundidade: MAE = 2,19 m, within ±3 m = 75,0%
+- Classe de água (SDT): accuracy = 66,7%
+- Erros de potencial: 2 erros medio→baixo (FS01, FS15); **0 erros graves** (baixo↔alto)
+
+**Métricas — grupo de treino (n=34, optimista):**
+- Profundidade: MAE = 1,52 m, within ±3 m = 88,0%
+- Classe de água (SDT): accuracy = 80,0%
+
+**Caudal como indicador (não como verdade):**
+Correlação de Spearman entre caudal e potencial previsto (ordinal 0/1/2):
+- Teste (n=6): ρ = 0,655 (p = 0,158) — tendência positiva mas sem significância (n pequeno)
+- Treino (n=34): ρ = 0,913 (p < 0,001) — forte correlação (optimista)
+
+> **Nota sobre o caudal:** Os limiares de caudal originais (alto ≥ 3, médio 0,8–3, baixo < 0,8 m³/h) são incompatíveis com a simulação, onde os intervalos de caudal por classe se sobrepõem (alto 3,7–25; médio 0,8–6; baixo 0–2 m³/h). Nenhum limiar fixo de caudal separa as classes. Por isso, o potencial verdadeiro vem de y_Potencial da SEV (atribuído pelo simulador com base no cenário geológico), e o caudal é reportado apenas como indicador de correlação.
 
 ### 9.5. T4 — Salinidade
 
-| Modelo | MAE (mg/L) | R² |
-|--------|------------|-----|
-| T4_rf | 2 721 | 0,846 |
-| T4_xgb | 2 814 | 0,832 |
+| Modelo | MAE (mg/L) | R² | MAE log₁₀(SDT) | Accuracy classe água |
+|--------|------------|-----|----------------|---------------------|
+| T4_rf | 2 721 | 0,846 | **0,234** | **79,3%** |
+| T4_xgb | 2 814 | 0,832 | 0,244 | 79,6% |
 
-> **Nota:** O MAE em mg/L (2 721) é dominado pelos valores elevados de SDT nas camadas salgadas (SDT > 10 000 mg/L) e pode dar uma impressão enganosa. Para aplicações práticas, o que importa é a **classificação correcta em classes** (doce < 1 000 mg/L, salobra 1 000–10 000, salgada > 10 000). Uma avaliação futura deve incluir o MAE em log₁₀(SDT) e a exactidão dessa classificação derivada.
+> **Nota:** O MAE em mg/L (2 721) é dominado pelos valores elevados de SDT nas camadas salgadas (SDT > 10 000 mg/L). O MAE em log₁₀(SDT) = 0,234 é mais informativo: corresponde a um factor de erro médio de 10^0,234 ≈ 1,7× (a previsão erra por ~70% em média na escala original).
+
+**Matriz de confusão da classe de água (T4_rf):**
+
+| Real \ Previsto | Doce | Salobra | Salgada |
+|-----------------|------|---------|---------|
+| **Doce** | 77 | 38 | 0 |
+| **Salobra** | 13 | 79 | 17 |
+| **Salgada** | 0 | 5 | 124 |
+
+> A principal confusão é doce → salobra (38/115 = 33% das amostras doce). Salgada é bem separada (accuracy 96%). A classe doce tem recall de 67% — o modelo é conservador, tendendo a classificar água doce como salobra (sobreestima a salinidade).
 
 ---
 
@@ -452,6 +522,8 @@ O LOSO avalia a **generalização a cenários geológicos desconhecidos**. Para 
 | T3 — Profundidade (2 etapas) | — | ±3 m | **83,0%** | — |
 | T4 — Salinidade | RF | MAE | **2 721 mg/L** | — |
 | T4 — Salinidade | RF | R² | **0,846** | — |
+| T4 — Salinidade | RF | MAE log₁₀(SDT) | **0,234** | — |
+| T4 — Salinidade | RF | Accuracy classe água | **79,3%** | — |
 
 ### 10.2. Comparação com Referência (de `docs/baseline_referencia.json`)
 
@@ -484,6 +556,7 @@ Destinado ao **público geral e técnicos não especializados**. Usa linguagem a
 #### Consultar um Ponto
 - Seleccionar uma SEV existente para ver o perfil de camadas e a classificação
 - Formulário para introduzir um novo perfil de 5 camadas (resistividade e espessura)
+- Os modelos usados são os calibrados **sem contexto geográfico**: `T1_rf_ctx0_cal` (camadas), `T2_rf_ctx0_cal` (potencial), `T3_direto_xgb` (profundidade), `T4_rf` (salinidade). O formulário não pede distância à costa nem à lagoa — o perfil de 5 camadas é suficiente (ver ablação na secção 8.2).
 - Resultado: semáforo + frase + barra de confiança + "o que fazer a seguir"
 - Se confiança < 55%: *"Resultado incerto — confirme com furo de pesquisa ou nova SEV"*
 
@@ -531,7 +604,7 @@ O sistema gera **6 figuras estáticas** em `resultados/figuras/`:
 
 ### Figura 5 — Importância das Variáveis T1 (`05_importancia_T1.png`)
 
-**O que mostra:** Top 15 variáveis do RF. `log10_Resistivity` é a mais importante (0,182), seguida por `Longitudinal_Conductance_S` (0,098) e `Layer_Index` (0,090).
+**O que mostra:** Top 15 variáveis do RF (importância de Gini). `log10_Resistivity` é a mais importante (0,159), seguida por `Longitudinal_Conductance_S` (0,104) e `Layer_Index` (0,086). Ver secção 5.3 para a importância por permutação, que é mais fiável.
 
 ### Figura 6 — LOSO por Cenário (`06_loso_cenarios.png`)
 
@@ -548,18 +621,13 @@ O sistema gera **6 figuras estáticas** em `resultados/figuras/`:
 3. **5 camadas fixas:** Pode ser insuficiente para perfis complexos.
 4. **9 cenários:** A geologia real pode apresentar combinações não contempladas.
 5. **Coordenadas fictícias:** Sem GPS real não é possível correlacionar com geologia de superfície.
-6. **Limiares de caudal assumidos:** alto ≥ 3 m³/h, médio 0,8–3, baixo < 0,8 (a rever pelo orientador).
-7. **Métricas de calibração em falta:** Brier score e ECE antes/depois da calibração não são reportados.
-8. **T4 sem avaliação por classe:** O MAE em mg/L é dominado por valores extremos; falta a exactidão da classe doce/salobra/salgada.
 
 ### 13.2. Trabalho Futuro
 
 1. Validação com dados reais (SEVs de campo + furos confirmados)
 2. Adicionar mais cenários geológicos (melhorar LOSO dos cenários fracos)
 3. Incluir features topográficas e geologia de superfície
-4. Reportar Brier score e ECE da calibração
-5. Avaliar T4 em log₁₀(SDT) e por classe de água
-6. Interface de campo para tablet
+4. Interface de campo para tablet
 
 ---
 
@@ -605,4 +673,4 @@ O sistema gera **6 figuras estáticas** em `resultados/figuras/`:
 
 *Documento gerado como parte do projecto académico de Modelagem Hidrogeológica de Aquíferos em Cabo Ledo, Angola.*
 *Todos os dados são simulados (semente 42) — não utilizar para decisões de perfuração.*
-*Todos os valores numéricos foram extraídos de `resultados/metricas.csv`, `resultados/cm_T1.csv`, `resultados/cm_T2.csv`, `resultados/validacao_furos.csv` e `data/_fonte_simulacao/sev_auditoria_simulacao.csv`.*
+*Todos os valores numéricos foram extraídos de `resultados/metricas.csv`, `resultados/cm_T1.csv`, `resultados/cm_T2.csv`, `resultados/cm_T4_rf.csv`, `resultados/brier_ece.csv`, `resultados/t4_log10_classes.csv`, `resultados/importancia_variaveis.csv`, `resultados/validacao_furos.csv`, `resultados/previsoes_pontos.csv` e `data/_fonte_simulacao/sev_auditoria_simulacao.csv`.*
