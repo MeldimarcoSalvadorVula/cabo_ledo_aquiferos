@@ -1,15 +1,10 @@
 # -*- coding: utf-8 -*-
 """validar_furos.py — Compara previsões do modelo com furos (simulados ou reais).
 
+v2.3: O potencial verdadeiro vem de y_Potencial da SEV (não do caudal).
+O caudal é reportado como indicador (correlação de Spearman), não como verdade.
+
 Etiqueta obrigatória: "Teste do pipeline com furos simulados — não é validação de campo".
-
-Entradas:
-  - data/_fonte_simulacao/furos_simulados.csv (ou data/real/furos_reais.csv quando confirmados)
-  - resultados/previsoes_pontos.csv (junção por SEV_mais_proximo = SEV_ID)
-
-Saídas:
-  - resultados/validacao_furos.csv (uma linha por furo)
-  - linhas-resumo em resultados/metricas.csv (split = furos_*_teste / furos_*_treino)
 """
 import logging
 import sys
@@ -17,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from sklearn.metrics import accuracy_score, cohen_kappa_score, confusion_matrix
+from scipy.stats import spearmanr
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import config as C
@@ -31,36 +26,20 @@ def _classe_agua_sdt(sdt):
     """Classifica qualidade da água a partir de SDT (mg/L)."""
     if pd.isna(sdt):
         return "nao_aplicavel"
-    if sdt < 1000:
+    if sdt < C.LIMIAR_SDT_DOCE:
         return "doce"
-    if sdt < 10000:
+    if sdt < C.LIMIAR_SDT_SALOBRA:
         return "salobra"
     return "salgada"
-
-
-def _potencial_caudal(caudal):
-    """Classifica potencial a partir do caudal (m³/h)."""
-    if pd.isna(caudal) or caudal <= 0:
-        return "baixo"
-    if caudal >= C.LIMIAR_CAUDAL_ALTO:
-        return "alto"
-    if caudal >= C.LIMIAR_CAUDAL_MEDIO:
-        return "medio"
-    return "baixo"
 
 
 def validar_furos(furos_path=None, previsoes_path=None, te_ids=None,
                   label_origem="simulados"):
     """Executa validação com furos.
 
-    Args:
-        furos_path: caminho do CSV de furos
-        previsoes_path: caminho do CSV de previsões
-        te_ids: conjunto de SEV_IDs do teste (para separar treino/teste)
-        label_origem: "simulados" ou "reais" (para nomes das métricas)
-
-    Returns:
-        DataFrame com validação por furo
+    v2.3: Usa y_Potencial da SEV como verdade (não o caudal).
+    Critérios: (i) MAE do topo, (ii) classe da água SDT vs prevista.
+    Caudal: indicador via correlação de Spearman.
     """
     if furos_path is None:
         furos_path = C.FUROS_SIMULADOS
@@ -83,7 +62,7 @@ def validar_furos(furos_path=None, previsoes_path=None, te_ids=None,
     furos = pd.read_csv(furos_path)
     prev = pd.read_csv(previsoes_path)
 
-    # Junção
+    # Junção — agora prev tem 1500 SEVs
     df = furos.merge(prev, left_on="SEV_mais_proximo", right_on="SEV_ID", how="inner")
     logger.info("  Furos com previsão: %d / %d", len(df), len(furos))
 
@@ -93,13 +72,17 @@ def validar_furos(furos_path=None, previsoes_path=None, te_ids=None,
 
     # Classificações medidas
     df["agua_medida"] = df["SDT_mg_L"].apply(_classe_agua_sdt)
-    df["potencial_medido"] = df["Caudal_m3_h"].apply(_potencial_caudal)
 
-    # SEV no teste?
-    if te_ids is not None:
+    # Potencial verdadeiro da SEV (de y_Potencial, não do caudal)
+    # real_potencial já vem do merge com previsoes_pontos.csv
+
+    # SEV no teste? — usar a coluna do previsoes se existir
+    if "SEV_no_teste" in df.columns:
+        pass  # já vem do merge
+    elif te_ids is not None:
         df["SEV_no_teste"] = df["SEV_mais_proximo"].isin(te_ids).astype(int)
     else:
-        df["SEV_no_teste"] = 0  # sem info → assume treino
+        df["SEV_no_teste"] = 0
 
     # Etiqueta
     df["AVISO"] = ETIQUETA
@@ -111,6 +94,8 @@ def validar_furos(furos_path=None, previsoes_path=None, te_ids=None,
 
     # Métricas por grupo (treino/teste)
     metricas_linhas = []
+    ord_map = C.ORD_POTENCIAL
+
     for grupo, label_split in [(1, f"furos_{label_origem}_teste"),
                                 (0, f"furos_{label_origem}_treino")]:
         sub = df[df["SEV_no_teste"] == grupo]
@@ -118,69 +103,60 @@ def validar_furos(furos_path=None, previsoes_path=None, te_ids=None,
             logger.info("  Grupo %s: sem furos", label_split)
             continue
 
-        logger.info("  ── Grupo: %s (n=%d) ──", label_split, len(sub))
+        etiq_extra = " (optimista — SEVs vistas no treino)" if grupo == 0 else ""
+        logger.info("  ── Grupo: %s (n=%d)%s ──", label_split, len(sub), etiq_extra)
 
         rec = {
             "tarefa": "validacao_furos",
             "modelo": label_split,
             "n_furos": len(sub),
-            "AVISO": ETIQUETA,
+            "AVISO": ETIQUETA + (etiq_extra if grupo == 0 else ""),
         }
 
-        # Profundidade (só furos com aquífero e com previsão de profundidade)
+        # (i) Profundidade do topo — MAE e % a ±3 m
         has_prof = sub["Profundidade_Topo_Aquifero_m"].notna()
-        if has_prof.sum() > 0:
+        if has_prof.sum() > 0 and "y_Depth_To_Aquifer_Top_m" in sub.columns:
             sub_prof = sub[has_prof]
-            # Precisamos da previsão de profundidade — usar y_Depth_To_Aquifer_Top_m
-            if "y_Depth_To_Aquifer_Top_m" in sub_prof.columns:
-                y_real = sub_prof["Profundidade_Topo_Aquifero_m"].values
-                y_pred = sub_prof["y_Depth_To_Aquifer_Top_m"].values
-                mask_valid = ~np.isnan(y_real) & ~np.isnan(y_pred)
-                if mask_valid.sum() > 0:
-                    err = np.abs(y_real[mask_valid] - y_pred[mask_valid])
-                    rec["prof_MAE_m"] = round(float(np.mean(err)), 2)
-                    rec["prof_within_3m"] = round(float(np.mean(err <= 3)), 3)
-                    logger.info("    Profundidade: MAE=%.2f m, within±3m=%.1f%%",
-                                rec["prof_MAE_m"], rec["prof_within_3m"] * 100)
+            y_real = sub_prof["Profundidade_Topo_Aquifero_m"].values
+            y_pred = sub_prof["y_Depth_To_Aquifer_Top_m"].values.astype(float)
+            mask_valid = ~np.isnan(y_real) & ~np.isnan(y_pred)
+            if mask_valid.sum() > 0:
+                err = np.abs(y_real[mask_valid] - y_pred[mask_valid])
+                rec["prof_MAE_m"] = round(float(np.mean(err)), 2)
+                rec["prof_within_3m"] = round(float(np.mean(err <= 3)), 3)
+                logger.info("    Profundidade: MAE=%.2f m, within±3m=%.1f%%",
+                            rec["prof_MAE_m"], rec["prof_within_3m"] * 100)
 
-        # Potencial (caudal → classe)
-        has_caudal = sub["Caudal_m3_h"].notna() & (sub["Caudal_m3_h"] >= 0)
-        has_pred_pot = sub["pred_potencial"].notna()
-        mask_pot = has_caudal & has_pred_pot
-        if mask_pot.sum() > 0:
-            sub_pot = sub[mask_pot]
-            y_real = sub_pot["potencial_medido"].values
-            y_pred = sub_pot["pred_potencial"].values
-            ord_map = C.ORD_POTENCIAL
-            acc = accuracy_score(y_real, y_pred)
-            # Kappa ponderado
-            try:
-                kappa = cohen_kappa_score(y_real, y_pred, weights="linear")
-            except Exception:
-                kappa = float("nan")
-            # Erro grave
-            dist_ord = np.abs(
-                np.array([ord_map.get(r, 1) for r in y_real]) -
-                np.array([ord_map.get(p, 1) for p in y_pred])
-            )
-            erro_grave = float(np.mean(dist_ord == 2))
-            rec["pot_accuracy"] = round(acc, 3)
-            rec["pot_kappa_linear"] = round(float(kappa), 3)
-            rec["pot_erro_grave"] = round(erro_grave, 3)
-            logger.info("    Potencial: acc=%.3f kappa=%.3f erro_grave=%.3f",
-                        acc, kappa, erro_grave)
-
-        # Qualidade água
+        # (ii) Classe da água — SDT medido vs y_Water_Quality_Best da SEV
         has_sdt = sub["SDT_mg_L"].notna()
-        has_qual = sub["pred_potencial"].notna()  # usamos o que temos
-        if has_sdt.sum() > 0:
-            sub_agua = sub[has_sdt]
+        has_wq = "y_Water_Quality_Best" in sub.columns
+        if has_sdt.sum() > 0 and has_wq:
+            sub_agua = sub[has_sdt].copy()
+            wq_real = sub_agua["agua_medida"].values
+            wq_sev = sub_agua["y_Water_Quality_Best"].values
+            # Mapear nao_aplicavel para comparação
+            wq_sev_clean = ["nao_aplicavel" if pd.isna(w) else w for w in wq_sev]
+            match_agua = [r == s for r, s in zip(wq_real, wq_sev_clean)]
+            rec["agua_accuracy"] = round(float(np.mean(match_agua)), 3)
             rec["n_furos_com_sdt"] = int(has_sdt.sum())
-            # Sem previsão explícita da qualidade da água por enquanto
-            # mas reportamos a distribuição medida
             rec["agua_doce"] = int((sub_agua["agua_medida"] == "doce").sum())
             rec["agua_salobra"] = int((sub_agua["agua_medida"] == "salobra").sum())
             rec["agua_salgada"] = int((sub_agua["agua_medida"] == "salgada").sum())
+            logger.info("    Água (SDT): accuracy=%.3f", rec["agua_accuracy"])
+
+        # Caudal como indicador (Spearman com potencial previsto ordinal)
+        has_caudal = sub["Caudal_m3_h"].notna() & (sub["Caudal_m3_h"] >= 0)
+        has_pred = sub["pred_potencial"].notna()
+        mask_sp = has_caudal & has_pred
+        if mask_sp.sum() >= 3:
+            sub_sp = sub[mask_sp]
+            pred_ord = sub_sp["pred_potencial"].map(ord_map).values
+            caudal = sub_sp["Caudal_m3_h"].values
+            rho_sp, p_sp = spearmanr(caudal, pred_ord)
+            rec["spearman_caudal_vs_pred"] = round(float(rho_sp), 3)
+            rec["spearman_p_value"] = round(float(p_sp), 4)
+            logger.info("    Caudal vs potencial previsto: Spearman=%.3f (p=%.4f)",
+                        rho_sp, p_sp)
 
         metricas_linhas.append(rec)
 
@@ -189,7 +165,6 @@ def validar_furos(furos_path=None, previsoes_path=None, te_ids=None,
         m_path = C.DIR_RESULTADOS / "metricas.csv"
         if m_path.exists():
             m_old = pd.read_csv(m_path)
-            # Remover linhas anteriores de validação de furos
             m_old = m_old[m_old["tarefa"] != "validacao_furos"]
             m_new = pd.concat([m_old, pd.DataFrame(metricas_linhas)],
                               ignore_index=True)

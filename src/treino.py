@@ -142,14 +142,14 @@ def treinar_tudo():
             modelos[nome] = m
             logger.info("    acc=%.4f f1m=%.4f kappa=%.4f", acc, f1m, kappa)
 
-    # Calibrar o melhor modelo T1 (XGB com contexto)
-    best_t1_name = "T1_xgb_ctx1"
+    # Calibrar o melhor modelo T1 (RF sem contexto — melhor accuracy)
+    best_t1_name = "T1_rf_ctx0"
     best_t1 = modelos[best_t1_name]
-    feats_t1 = fl["camadas_base"] + fl["contexto"]
+    feats_t1 = fl["camadas_base"]
     try:
         cal_t1 = CalibratedClassifierCV(best_t1, cv=5, method="isotonic")
         cal_t1.fit(C_tr[feats_t1].values, le_cam.transform(C_tr["y_Layer_Class"]))
-        modelos["T1_xgb_ctx1_cal"] = cal_t1
+        modelos["T1_rf_ctx0_cal"] = cal_t1
         logger.info("  T1 calibrado com sucesso")
     except Exception as e:
         logger.warning("  Calibração T1 falhou: %s", e)
@@ -204,13 +204,13 @@ def treinar_tudo():
                         acc, f1m, kappa, erro_grave)
 
     # Calibrar T2
-    best_t2_name = "T2_rf_ctx1"
+    best_t2_name = "T2_rf_ctx0"
     best_t2 = modelos[best_t2_name]
-    feats_t2 = fl["sev_base"] + fl["contexto"]
+    feats_t2 = fl["sev_base"]
     try:
         cal_t2 = CalibratedClassifierCV(best_t2, cv=5, method="isotonic")
         cal_t2.fit(S_tr[feats_t2].values, le_pot.transform(S_tr["y_Potencial"]))
-        modelos["T2_rf_ctx1_cal"] = cal_t2
+        modelos["T2_rf_ctx0_cal"] = cal_t2
         logger.info("  T2 calibrado com sucesso")
     except Exception as e:
         logger.warning("  Calibração T2 falhou: %s", e)

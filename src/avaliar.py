@@ -14,7 +14,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from pathlib import Path
 from sklearn.metrics import (accuracy_score, f1_score, cohen_kappa_score,
-                             confusion_matrix, mean_absolute_error, r2_score)
+                             confusion_matrix, mean_absolute_error, r2_score,
+                             brier_score_loss, log_loss)
+from sklearn.inspection import permutation_importance
 from sklearn.preprocessing import LabelEncoder
 from xgboost import XGBClassifier
 
@@ -67,9 +69,9 @@ def avaliar_tudo(resultado_treino: dict):
 
     all_cm = []
 
-    # T1 — melhor modelo (XGB com contexto)
-    feats_t1 = fl["camadas_base"] + fl["contexto"]
-    m_t1 = modelos.get("T1_xgb_ctx1")
+    # T1 — melhor modelo (RF sem contexto)
+    feats_t1 = fl["camadas_base"]
+    m_t1 = modelos.get("T1_rf_ctx0")
     if m_t1:
         y_true = le_cam.transform(C_te["y_Layer_Class"])
         y_pred = m_t1.predict(C_te[feats_t1].values)
@@ -77,7 +79,7 @@ def avaliar_tudo(resultado_treino: dict):
         cm_df = pd.DataFrame(cm_t1, index=le_cam.classes_, columns=le_cam.classes_)
         cm_df.index.name = "real"
         cm_df.to_csv(C.DIR_RESULTADOS / "cm_T1.csv")
-        all_cm.append(("T1_xgb_ctx1", cm_df))
+        all_cm.append(("T1_rf_ctx0", cm_df))
 
         # Confusão argila vs salgada
         ia = list(le_cam.classes_).index("argila")
@@ -89,9 +91,9 @@ def avaliar_tudo(resultado_treino: dict):
         logger.info("  Salgada recall: %.3f | como argila: %.3f",
                      cm_t1[isl, isl] / r_sal, cm_t1[isl, ia] / r_sal)
 
-    # T2 — melhor modelo (RF com contexto)
-    feats_t2 = fl["sev_base"] + fl["contexto"]
-    m_t2 = modelos.get("T2_rf_ctx1")
+    # T2 — melhor modelo (RF sem contexto)
+    feats_t2 = fl["sev_base"]
+    m_t2 = modelos.get("T2_rf_ctx0")
     if m_t2:
         y_true = le_pot.transform(S_te["y_Potencial"])
         y_pred = m_t2.predict(S_te[feats_t2].values)
@@ -99,7 +101,7 @@ def avaliar_tudo(resultado_treino: dict):
         cm_df = pd.DataFrame(cm_t2, index=le_pot.classes_, columns=le_pot.classes_)
         cm_df.index.name = "real"
         cm_df.to_csv(C.DIR_RESULTADOS / "cm_T2.csv")
-        all_cm.append(("T2_rf_ctx1", cm_df))
+        all_cm.append(("T2_rf_ctx0", cm_df))
 
     # Juntar todas as CMs num ficheiro
     with open(C.DIR_RESULTADOS / "matrizes_confusao.csv", "w", encoding="utf-8") as f:
@@ -114,50 +116,62 @@ def avaliar_tudo(resultado_treino: dict):
     logger.info("── Importância das variáveis ──")
 
     imp_records = []
-    # T1 RF
-    m_rf_t1 = modelos.get("T1_rf_ctx1")
+    # T1 RF (Gini)
+    m_rf_t1 = modelos.get("T1_rf_ctx0")
+    feats_t1_gini = fl["camadas_base"]
     if m_rf_t1 and hasattr(m_rf_t1, "feature_importances_"):
-        for feat, imp in zip(feats_t1, m_rf_t1.feature_importances_):
+        for feat, imp in zip(feats_t1_gini, m_rf_t1.feature_importances_):
             imp_records.append({"tarefa": "T1", "modelo": "RF", "variavel": feat, "importancia": round(imp, 4)})
 
-    # T2 RF
-    m_rf_t2 = modelos.get("T2_rf_ctx1")
+    # T2 RF (Gini)
+    m_rf_t2 = modelos.get("T2_rf_ctx0")
+    feats_t2_gini = fl["sev_base"]
     if m_rf_t2 and hasattr(m_rf_t2, "feature_importances_"):
-        for feat, imp in zip(feats_t2, m_rf_t2.feature_importances_):
+        for feat, imp in zip(feats_t2_gini, m_rf_t2.feature_importances_):
             imp_records.append({"tarefa": "T2", "modelo": "RF", "variavel": feat, "importancia": round(imp, 4)})
 
     df_imp = pd.DataFrame(imp_records)
     df_imp.to_csv(C.DIR_RESULTADOS / "importancia_variaveis.csv", index=False)
 
     # ════════════════════════════════════════
-    # 3. Previsões por ponto (1 linha por SEV)
+    # 3. Previsões por ponto (1 linha por SEV — TODAS as 1500)
     # ════════════════════════════════════════
-    logger.info("── Previsões por ponto ──")
+    logger.info("── Previsões por ponto (todas as SEVs) ──")
+
+    # Usar modelo ctx0 (sem contexto) para previsões — melhor accuracy e compatível com formulário
+    m_t2_prev = modelos.get("T2_rf_ctx0") or m_t2
+    feats_prev = fl["sev_base"]  # sem contexto
 
     prev_records = []
-    if m_t2:
-        y_pred = m_t2.predict(S_te[feats_t2].values)
-        y_pred_names = le_pot.inverse_transform(y_pred)
+    if m_t2_prev:
+        y_pred_all = m_t2_prev.predict(S_all[feats_prev].values)
+        y_pred_names_all = le_pot.inverse_transform(y_pred_all)
         try:
-            probas = m_t2.predict_proba(S_te[feats_t2].values)
-            confianca = np.max(probas, axis=1)
+            probas_all = m_t2_prev.predict_proba(S_all[feats_prev].values)
+            confianca_all = np.max(probas_all, axis=1)
         except Exception:
-            confianca = np.full(len(y_pred), np.nan)
+            confianca_all = np.full(len(y_pred_all), np.nan)
 
-        for i, (_, row) in enumerate(S_te.iterrows()):
+        for i, (_, row) in enumerate(S_all.iterrows()):
+            sev_id = row["SEV_ID"]
             prev_records.append({
-                "SEV_ID": row["SEV_ID"],
+                "SEV_ID": sev_id,
                 "real_potencial": row["y_Potencial"],
-                "pred_potencial": y_pred_names[i],
-                "confianca_potencial": round(float(confianca[i]), 3),
-                "incerto": confianca[i] < C.LIMIAR_CONFIANCA,
+                "pred_potencial": y_pred_names_all[i],
+                "confianca_potencial": round(float(confianca_all[i]), 3),
+                "incerto": confianca_all[i] < C.LIMIAR_CONFIANCA,
                 "y_Has_Aquifer": row.get("y_Has_Aquifer", ""),
                 "y_Depth_To_Aquifer_Top_m": row.get("y_Depth_To_Aquifer_Top_m", ""),
+                "y_Water_Quality_Best": row.get("y_Water_Quality_Best", ""),
+                "SEV_no_teste": 1 if sev_id in te_ids else 0,
             })
 
     df_prev = pd.DataFrame(prev_records)
     df_prev.to_csv(C.DIR_RESULTADOS / "previsoes_pontos.csv", index=False)
-    logger.info("  %d previsões gravadas", len(df_prev))
+    logger.info("  %d previsões gravadas (treino=%d, teste=%d)",
+                len(df_prev),
+                (df_prev["SEV_no_teste"] == 0).sum(),
+                (df_prev["SEV_no_teste"] == 1).sum())
 
     # ════════════════════════════════════════
     # 4. LOSO (Leave-One-Scenario-Out) para T2
@@ -188,7 +202,171 @@ def avaliar_tudo(resultado_treino: dict):
         logger.warning("  Ficheiro de auditoria não encontrado: %s", audit_path)
 
     # ════════════════════════════════════════
-    # 5. Ablação (com vs sem contexto)
+    # 5. Brier Score e ECE (antes e depois da calibração)
+    # ════════════════════════════════════════
+    logger.info("── Brier Score e ECE ──")
+
+    brier_ece_records = []
+
+    def _compute_ece(y_true_onehot, probas, n_bins=10):
+        """Expected Calibration Error."""
+        confs = np.max(probas, axis=1)
+        preds = np.argmax(probas, axis=1)
+        accs = (preds == np.argmax(y_true_onehot, axis=1)).astype(float)
+        bin_edges = np.linspace(0, 1, n_bins + 1)
+        ece = 0.0
+        for lo, hi in zip(bin_edges[:-1], bin_edges[1:]):
+            mask = (confs > lo) & (confs <= hi)
+            if mask.sum() > 0:
+                ece += mask.sum() * abs(accs[mask].mean() - confs[mask].mean())
+        return ece / len(confs) if len(confs) > 0 else 0.0
+
+    def _multiclass_brier(y_true_onehot, probas):
+        """Brier score para multiclasse."""
+        return float(np.mean(np.sum((probas - y_true_onehot) ** 2, axis=1)))
+
+    # T1
+    for nome_m, feats_m in [("T1_rf_ctx0", fl["camadas_base"]),
+                             ("T1_rf_ctx0_cal", fl["camadas_base"])]:
+        m = modelos.get(nome_m)
+        if m is None:
+            continue
+        y_te_enc = le_cam.transform(C_te["y_Layer_Class"])
+        n_cls = len(le_cam.classes_)
+        y_onehot = np.eye(n_cls)[y_te_enc]
+        try:
+            probas = m.predict_proba(C_te[feats_m].values)
+        except Exception:
+            continue
+        brier = _multiclass_brier(y_onehot, probas)
+        ece = _compute_ece(y_onehot, probas)
+        brier_ece_records.append({
+            "modelo": nome_m, "tarefa": "T1", "brier": round(brier, 4), "ECE": round(ece, 4)
+        })
+        logger.info("  %s: Brier=%.4f ECE=%.4f", nome_m, brier, ece)
+
+    # T2
+    for nome_m, feats_m in [("T2_rf_ctx0", fl["sev_base"]),
+                             ("T2_rf_ctx0_cal", fl["sev_base"])]:
+        m = modelos.get(nome_m)
+        if m is None:
+            continue
+        y_te_enc = le_pot.transform(S_te["y_Potencial"])
+        n_cls = len(le_pot.classes_)
+        y_onehot = np.eye(n_cls)[y_te_enc]
+        try:
+            probas = m.predict_proba(S_te[feats_m].values)
+        except Exception:
+            continue
+        brier = _multiclass_brier(y_onehot, probas)
+        ece = _compute_ece(y_onehot, probas)
+        brier_ece_records.append({
+            "modelo": nome_m, "tarefa": "T2", "brier": round(brier, 4), "ECE": round(ece, 4)
+        })
+        logger.info("  %s: Brier=%.4f ECE=%.4f", nome_m, brier, ece)
+
+    if brier_ece_records:
+        pd.DataFrame(brier_ece_records).to_csv(
+            C.DIR_RESULTADOS / "brier_ece.csv", index=False)
+
+    # ════════════════════════════════════════
+    # 5b. Importância por permutação (top 10)
+    # ════════════════════════════════════════
+    logger.info("── Importância por permutação ──")
+
+    perm_records = []
+    # T1 RF ctx0
+    m_perm_t1 = modelos.get("T1_rf_ctx0")
+    if m_perm_t1:
+        feats_perm = fl["camadas_base"]
+        y_te_enc = le_cam.transform(C_te["y_Layer_Class"])
+        result = permutation_importance(
+            m_perm_t1, C_te[feats_perm].values, y_te_enc,
+            n_repeats=10, random_state=C.SEED, scoring="accuracy", n_jobs=1)
+        for feat, imp_mean, imp_std in zip(feats_perm, result.importances_mean, result.importances_std):
+            perm_records.append({
+                "tarefa": "T1", "modelo": "RF_ctx0_perm", "variavel": feat,
+                "importancia": round(float(imp_mean), 4),
+                "std": round(float(imp_std), 4)
+            })
+
+    # T2 RF ctx0
+    m_perm_t2 = modelos.get("T2_rf_ctx0")
+    if m_perm_t2:
+        feats_perm = fl["sev_base"]
+        y_te_enc = le_pot.transform(S_te["y_Potencial"])
+        result = permutation_importance(
+            m_perm_t2, S_te[feats_perm].values, y_te_enc,
+            n_repeats=10, random_state=C.SEED, scoring="accuracy", n_jobs=1)
+        for feat, imp_mean, imp_std in zip(feats_perm, result.importances_mean, result.importances_std):
+            perm_records.append({
+                "tarefa": "T2", "modelo": "RF_ctx0_perm", "variavel": feat,
+                "importancia": round(float(imp_mean), 4),
+                "std": round(float(imp_std), 4)
+            })
+
+    if perm_records:
+        df_perm = pd.DataFrame(perm_records)
+        # Append to importancia_variaveis.csv
+        df_imp_all = pd.concat([df_imp, df_perm], ignore_index=True)
+        df_imp_all.to_csv(C.DIR_RESULTADOS / "importancia_variaveis.csv", index=False)
+        logger.info("  Permutation importance adicionada (%d registos)", len(perm_records))
+
+    # ════════════════════════════════════════
+    # 5c. T4 — MAE em log10(SDT) e classe de água
+    # ════════════════════════════════════════
+    logger.info("── T4: MAE log10(SDT) e classe de água ──")
+
+    C_sat_te = dados["C_all"][dados["C_all"]["y_Water_Class"] != "nao_aplicavel"]
+    C_sat_te = C_sat_te[C_sat_te.SEV_ID.isin(te_ids)]
+
+    feats_t4 = fl["camadas_base"] + fl["contexto"]
+    t4_records = []
+
+    for kind in ["rf", "xgb"]:
+        m_t4 = modelos.get(f"T4_{kind}")
+        if m_t4 is None:
+            continue
+        y_sdt = C_sat_te["y_SDT_mg_L"].values
+        p_sdt = m_t4.predict(C_sat_te[feats_t4].values)
+
+        # MAE em log10
+        log10_real = np.log10(np.clip(y_sdt, 1, None))
+        log10_pred = np.log10(np.clip(p_sdt, 1, None))
+        mae_log10 = float(np.mean(np.abs(log10_real - log10_pred)))
+
+        # Classe de água
+        def _sdt_to_class(sdt):
+            if sdt < 1000:
+                return "doce"
+            if sdt < 10000:
+                return "salobra"
+            return "salgada"
+
+        y_cls = [_sdt_to_class(s) for s in y_sdt]
+        p_cls = [_sdt_to_class(s) for s in p_sdt]
+        acc_cls = float(np.mean([y == p for y, p in zip(y_cls, p_cls)]))
+
+        # Confusion matrix for water class
+        from collections import Counter
+        classes_agua = ["doce", "salobra", "salgada"]
+        cm_agua = confusion_matrix(y_cls, p_cls, labels=classes_agua)
+        cm_df_agua = pd.DataFrame(cm_agua, index=classes_agua, columns=classes_agua)
+        cm_df_agua.index.name = "real"
+        cm_df_agua.to_csv(C.DIR_RESULTADOS / f"cm_T4_{kind}.csv")
+
+        t4_records.append({
+            "modelo": f"T4_{kind}", "MAE_log10_SDT": round(mae_log10, 4),
+            "accuracy_classe_agua": round(acc_cls, 4)
+        })
+        logger.info("  T4_%s: MAE_log10=%.4f acc_classe=%.4f", kind, mae_log10, acc_cls)
+
+    if t4_records:
+        pd.DataFrame(t4_records).to_csv(
+            C.DIR_RESULTADOS / "t4_log10_classes.csv", index=False)
+
+    # ════════════════════════════════════════
+    # 5d. Ablação (com vs sem contexto)
     # ════════════════════════════════════════
     logger.info("── Ablação (impacto do contexto) ──")
     metricas_df = resultado_treino["metricas"]

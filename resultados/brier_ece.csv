@@ -1,0 +1,5 @@
+modelo,tarefa,brier,ECE
+T1_rf_ctx0,T1,0.1563,0.056
+T1_rf_ctx0_cal,T1,0.147,0.0198
+T2_rf_ctx0,T2,0.355,0.1229
+T2_rf_ctx0_cal,T2,0.3349,0.0598

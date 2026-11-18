@@ -58,12 +58,13 @@ NOMES_CLASSES_PT = {
     "alto": "Alto",
 }
 
+# ── Limiares SDT para classe de água (mg/L) ──
+LIMIAR_SDT_DOCE = 1000     # SDT < 1000 → doce
+LIMIAR_SDT_SALOBRA = 10000 # 1000 ≤ SDT < 10000 → salobra; ≥ 10000 → salgada
+
 # ── Limiar de confiança ──
 LIMIAR_CONFIANCA = 0.55  # abaixo disto → "incerto"
 
-# ── Limiares de caudal para potencial a partir de furos (pressupostos — rever com orientador) ──
-LIMIAR_CAUDAL_ALTO = 3.0    # m³/h: caudal >= este → alto
-LIMIAR_CAUDAL_MEDIO = 0.8   # m³/h: caudal >= este e < alto → médio; abaixo → baixo
 
 # ── Ordem ordinal do potencial (para erro grave e kappa ponderado) ──
 ORD_POTENCIAL = {"baixo": 0, "medio": 1, "alto": 2}

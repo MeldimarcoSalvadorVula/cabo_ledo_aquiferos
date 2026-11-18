@@ -52,7 +52,7 @@ class Predictor:
         -------
         dict com 'classe', 'confianca', 'incerto'
         """
-        modelo = self.modelos.get("T1_xgb_ctx1") or self.modelos.get("T1_rf_ctx1")
+        modelo = self.modelos.get("T1_rf_ctx0_cal") or self.modelos.get("T1_rf_ctx0") or self.modelos.get("T1_xgb_ctx1")
         if modelo is None:
             return {"classe": "indisponível", "confianca": 0.0, "incerto": True}
 
@@ -82,7 +82,7 @@ class Predictor:
         -------
         dict com 'classe', 'confianca', 'incerto'
         """
-        modelo = self.modelos.get("T2_xgb_ctx1") or self.modelos.get("T2_rf_ctx1")
+        modelo = self.modelos.get("T2_rf_ctx0_cal") or self.modelos.get("T2_rf_ctx0") or self.modelos.get("T2_xgb_ctx1")
         if modelo is None:
             return {"classe": "indisponível", "confianca": 0.0, "incerto": True}
 

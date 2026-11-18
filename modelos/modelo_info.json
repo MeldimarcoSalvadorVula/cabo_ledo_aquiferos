@@ -12,8 +12,8 @@
     "T1_xgb_ctx1": {
       "ficheiro": "T1_xgb_ctx1.joblib"
     },
-    "T1_xgb_ctx1_cal": {
-      "ficheiro": "T1_xgb_ctx1_cal.joblib"
+    "T1_rf_ctx0_cal": {
+      "ficheiro": "T1_rf_ctx0_cal.joblib"
     },
     "T2_rf_ctx0": {
       "ficheiro": "T2_rf_ctx0.joblib"
@@ -27,8 +27,8 @@
     "T2_xgb_ctx1": {
       "ficheiro": "T2_xgb_ctx1.joblib"
     },
-    "T2_rf_ctx1_cal": {
-      "ficheiro": "T2_rf_ctx1_cal.joblib"
+    "T2_rf_ctx0_cal": {
+      "ficheiro": "T2_rf_ctx0_cal.joblib"
     },
     "T3_xgb": {
       "ficheiro": "T3_xgb.joblib"
