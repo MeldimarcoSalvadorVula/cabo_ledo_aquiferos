@@ -468,7 +468,7 @@ with tab_mapa:
                 parts = [f"{sinal} Potencial {nome_pot}"]
                 prof = row.get("y_Depth_To_Aquifer_Top_m", np.nan)
                 if pd.notna(prof) and prof > 0:
-                    parts.append(f"Água a cerca de {prof:.0f} m (±3 m)")
+                    parts.append(f"Água a cerca de {prof:.0f} m (±8 m)")
                 qual = row.get("y_Water_Quality_Best", "")
                 if qual and qual not in ("", "sem_aquifero", "nao_aplicavel"):
                     parts.append(f"Qualidade provável: {NOMES_AGUA_PT.get(qual, qual)}")
@@ -954,7 +954,15 @@ if tab_modelos is not None:
                     (col_i2, "T2", "T2 — Potencial (RF)")
                 ]:
                     with col_dest:
-                        im = importancias[importancias.tarefa == tarefa].nlargest(12, "importancia")
+                        im_all = importancias[importancias.tarefa == tarefa]
+                        # Preferir importância por permutação, se disponível
+                        im_perm = im_all[im_all.modelo.str.contains("perm", case=False, na=False)]
+                        if len(im_perm) >= 5:
+                            im = im_perm.nlargest(12, "importancia")
+                            tipo_imp = "Permutação"
+                        else:
+                            im = im_all[~im_all.modelo.str.contains("perm", case=False, na=False)].nlargest(12, "importancia")
+                            tipo_imp = "Gini"
                         if len(im):
                             im = im.sort_values("importancia")
                             fig = go.Figure(go.Bar(
@@ -966,7 +974,7 @@ if tab_modelos is not None:
                             ))
                             plotly_layout(fig, height=380,
                                           title=dict(text=titulo, font=dict(size=13)),
-                                          xaxis=dict(title="Importância (Gini)"))
+                                          xaxis=dict(title=f"Importância ({tipo_imp})"))
                             st.plotly_chart(fig, width="stretch")
 
             # LOSO

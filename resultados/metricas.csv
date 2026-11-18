@@ -1,16 +1,16 @@
-tarefa,modelo,accuracy,f1_macro,kappa,features,contexto,erro_grave,MAE_m,R2,within_3m,camada_certa,MAE_SDT,n_furos,AVISO,prof_MAE_m,prof_within_3m,agua_accuracy,n_furos_com_sdt,agua_doce,agua_salobra,agua_salgada,spearman_caudal_vs_pred,spearman_p_value
-T1_camada,T1_rf_ctx0,0.9033,0.8095,0.8754,15.0,False,,,,,,,,,,,,,,,,,
-T1_camada,T1_xgb_ctx0,0.8933,0.7795,0.8618,15.0,False,,,,,,,,,,,,,,,,,
-T1_camada,T1_rf_ctx1,0.898,0.7946,0.8684,17.0,True,,,,,,,,,,,,,,,,,
-T1_camada,T1_xgb_ctx1,0.8893,0.7767,0.8564,17.0,True,,,,,,,,,,,,,,,,,
-T2_potencial,T2_rf_ctx0,0.77,0.7383,0.6241,28.0,False,0.0633,,,,,,,,,,,,,,,,
-T2_potencial,T2_xgb_ctx0,0.7433,0.7098,0.5791,28.0,False,0.07,,,,,,,,,,,,,,,,
-T2_potencial,T2_rf_ctx1,0.7633,0.7301,0.6137,30.0,True,0.07,,,,,,,,,,,,,,,,
-T2_potencial,T2_xgb_ctx1,0.7433,0.7091,0.5826,30.0,True,0.06,,,,,,,,,,,,,,,,
-T3_profundidade,T3_direto_xgb,,,,,,,4.187,0.7402,0.5982,,,,,,,,,,,,,
-T3_profundidade,T3_duas_etapas,,,,,,,3.239,0.4912,0.8304,0.933,,,,,,,,,,,,
-T3_profundidade,T3_media_simples,,,,,,,9.835,,,,,,,,,,,,,,,
-T4_salinidade,T4_rf,,,,,,,,0.8463,,,2721.2,,,,,,,,,,,
-T4_salinidade,T4_xgb,,,,,,,,0.8316,,,2814.0,,,,,,,,,,,
-validacao_furos,furos_simulados_teste,,,,,,,,,,,,6.0,Teste do pipeline com furos simulados — NÃO é validação de campo,2.19,0.75,0.667,6.0,1.0,3.0,2.0,0.655,0.1583
-validacao_furos,furos_simulados_treino,,,,,,,,,,,,34.0,Teste do pipeline com furos simulados — NÃO é validação de campo (optimista — SEVs vistas no treino),1.52,0.88,0.8,30.0,14.0,11.0,5.0,0.913,0.0
+tarefa,modelo,accuracy,f1_macro,kappa,features,contexto,erro_grave,MAE_m,R2,within_3m,camada_certa,MAE_SDT,n_furos,AVISO,prof_MAE_m,prof_within_3m,agua_accuracy,n_furos_com_sdt,agua_doce,agua_salobra,agua_salgada,spearman_caudal_vs_pred,spearman_p_value,n_furos_sem_aquifero
+T1_camada,T1_rf_ctx0,0.9033,0.8095,0.8754,15.0,False,,,,,,,,,,,,,,,,,,
+T1_camada,T1_xgb_ctx0,0.8933,0.7795,0.8618,15.0,False,,,,,,,,,,,,,,,,,,
+T1_camada,T1_rf_ctx1,0.898,0.7946,0.8684,17.0,True,,,,,,,,,,,,,,,,,,
+T1_camada,T1_xgb_ctx1,0.8893,0.7767,0.8564,17.0,True,,,,,,,,,,,,,,,,,,
+T2_potencial,T2_rf_ctx0,0.77,0.7383,0.6241,28.0,False,0.0633,,,,,,,,,,,,,,,,,
+T2_potencial,T2_xgb_ctx0,0.7433,0.7098,0.5791,28.0,False,0.07,,,,,,,,,,,,,,,,,
+T2_potencial,T2_rf_ctx1,0.7633,0.7301,0.6137,30.0,True,0.07,,,,,,,,,,,,,,,,,
+T2_potencial,T2_xgb_ctx1,0.7433,0.7091,0.5826,30.0,True,0.06,,,,,,,,,,,,,,,,,
+T3_profundidade,T3_direto_xgb,,,,,,,4.187,0.7402,0.5982,,,,,,,,,,,,,,
+T3_profundidade,T3_duas_etapas,,,,,,,3.239,0.4912,0.8304,0.933,,,,,,,,,,,,,
+T3_profundidade,T3_media_simples,,,,,,,9.835,,,,,,,,,,,,,,,,
+T4_salinidade,T4_rf,,,,,,,,0.8463,,,2721.2,,,,,,,,,,,,
+T4_salinidade,T4_xgb,,,,,,,,0.8316,,,2814.0,,,,,,,,,,,,
+validacao_furos,furos_simulados_teste,,,,,,,,,,,,6.0,Teste do pipeline com furos simulados — NÃO é validação de campo,2.19,0.75,1.0,4.0,1.0,3.0,0.0,0.655,0.1583,2.0
+validacao_furos,furos_simulados_treino,,,,,,,,,,,,34.0,Teste do pipeline com furos simulados — NÃO é validação de campo (optimista — SEVs vistas no treino),1.52,0.88,0.96,25.0,14.0,11.0,0.0,0.913,0.0,5.0

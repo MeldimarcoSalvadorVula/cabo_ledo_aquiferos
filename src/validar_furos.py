@@ -128,21 +128,37 @@ def validar_furos(furos_path=None, previsoes_path=None, te_ids=None,
                             rec["prof_MAE_m"], rec["prof_within_3m"] * 100)
 
         # (ii) Classe da água — SDT medido vs y_Water_Quality_Best da SEV
+        # Exclui furos sem aquífero (y_Has_Aquifer=0): a classe da SEV é
+        # "sem_aquifero", que não é comparável com a água do furo.
         has_sdt = sub["SDT_mg_L"].notna()
         has_wq = "y_Water_Quality_Best" in sub.columns
         if has_sdt.sum() > 0 and has_wq:
             sub_agua = sub[has_sdt].copy()
-            wq_real = sub_agua["agua_medida"].values
-            wq_sev = sub_agua["y_Water_Quality_Best"].values
-            # Mapear nao_aplicavel para comparação
-            wq_sev_clean = ["nao_aplicavel" if pd.isna(w) else w for w in wq_sev]
-            match_agua = [r == s for r, s in zip(wq_real, wq_sev_clean)]
-            rec["agua_accuracy"] = round(float(np.mean(match_agua)), 3)
-            rec["n_furos_com_sdt"] = int(has_sdt.sum())
-            rec["agua_doce"] = int((sub_agua["agua_medida"] == "doce").sum())
-            rec["agua_salobra"] = int((sub_agua["agua_medida"] == "salobra").sum())
-            rec["agua_salgada"] = int((sub_agua["agua_medida"] == "salgada").sum())
-            logger.info("    Água (SDT): accuracy=%.3f", rec["agua_accuracy"])
+            # Excluir SEVs sem aquífero da comparação de classe de água
+            if "y_Has_Aquifer" in sub_agua.columns:
+                n_sem_aq = int((sub_agua["y_Has_Aquifer"] == 0).sum())
+                sub_agua = sub_agua[sub_agua["y_Has_Aquifer"] == 1]
+                if n_sem_aq > 0:
+                    logger.info("    Água: %d furos excluídos (SEV sem aquífero)", n_sem_aq)
+            else:
+                n_sem_aq = 0
+            rec["n_furos_sem_aquifero"] = n_sem_aq
+            if len(sub_agua) > 0:
+                wq_real = sub_agua["agua_medida"].values
+                wq_sev = sub_agua["y_Water_Quality_Best"].values
+                wq_sev_clean = ["nao_aplicavel" if pd.isna(w) else w for w in wq_sev]
+                match_agua = [r == s for r, s in zip(wq_real, wq_sev_clean)]
+                rec["agua_accuracy"] = round(float(np.mean(match_agua)), 3)
+                rec["n_furos_com_sdt"] = len(sub_agua)
+                rec["agua_doce"] = int((sub_agua["agua_medida"] == "doce").sum())
+                rec["agua_salobra"] = int((sub_agua["agua_medida"] == "salobra").sum())
+                rec["agua_salgada"] = int((sub_agua["agua_medida"] == "salgada").sum())
+                logger.info("    Água (SDT, com aquífero): accuracy=%.3f (n=%d)",
+                            rec["agua_accuracy"], rec["n_furos_com_sdt"])
+            else:
+                rec["agua_accuracy"] = None
+                rec["n_furos_com_sdt"] = 0
+                logger.info("    Água: sem furos com aquífero para comparação")
 
         # Caudal como indicador (Spearman com potencial previsto ordinal)
         has_caudal = sub["Caudal_m3_h"].notna() & (sub["Caudal_m3_h"] >= 0)
