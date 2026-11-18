@@ -181,17 +181,27 @@ def treinar_tudo():
             acc = accuracy_score(y_te, p)
             f1m = f1_score(y_te, p, average="macro")
             kappa = cohen_kappa_score(y_te, p)
-            adj_err = float(np.mean(np.abs(y_te - p) > 1))
+            # Erro grave: baixo↔alto (distância ordinal = 2)
+            # LabelEncoder ordena alfabeticamente (alto=0,baixo=1,medio=2)
+            # mas a ordem real é baixo=0 < medio=1 < alto=2
+            real_names = le_pot.inverse_transform(y_te)
+            pred_names = le_pot.inverse_transform(p)
+            ord_map = C.ORD_POTENCIAL
+            dist_ord = np.abs(
+                np.array([ord_map[r] for r in real_names]) -
+                np.array([ord_map[pp] for pp in pred_names])
+            )
+            erro_grave = float(np.mean(dist_ord == 2))
 
             metricas.append({
                 "tarefa": "T2_potencial", "modelo": nome,
                 "accuracy": round(acc, 4), "f1_macro": round(f1m, 4),
-                "kappa": round(kappa, 4), "adj_err": round(adj_err, 4),
+                "kappa": round(kappa, 4), "erro_grave": round(erro_grave, 4),
                 "features": len(feats), "contexto": ctx
             })
             modelos[nome] = m
-            logger.info("    acc=%.4f f1m=%.4f kappa=%.4f adj_err=%.4f",
-                        acc, f1m, kappa, adj_err)
+            logger.info("    acc=%.4f f1m=%.4f kappa=%.4f erro_grave=%.4f",
+                        acc, f1m, kappa, erro_grave)
 
     # Calibrar T2
     best_t2_name = "T2_rf_ctx1"

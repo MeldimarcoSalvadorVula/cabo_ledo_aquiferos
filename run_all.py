@@ -61,6 +61,19 @@ def main():
     avaliacao = avaliar_tudo(resultado)
     logger.info("  Avaliação concluída ✓")
 
+    # ── Passo 4: Validação com furos simulados ──
+    logger.info("── Passo 4: Validação com furos simulados ──")
+    logger.info("  ⚠ Teste do pipeline — NÃO é validação de campo")
+    from src.validar_furos import validar_furos
+    te_ids_set = set(resultado["te_ids"])
+    validar_furos(
+        furos_path=C.FUROS_SIMULADOS,
+        previsoes_path=C.DIR_RESULTADOS / "previsoes_pontos.csv",
+        te_ids=te_ids_set,
+        label_origem="simulados",
+    )
+    logger.info("  Validação com furos concluída ✓")
+
     # ── Resumo final ──
     elapsed = time.time() - t0
     logger.info("╔══════════════════════════════════════════════╗")

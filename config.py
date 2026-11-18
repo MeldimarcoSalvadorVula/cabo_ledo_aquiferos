@@ -26,8 +26,11 @@ TREINO_CAMADAS = DATA_TREINO / "treino_camadas.csv"
 TREINO_SEV = DATA_TREINO / "treino_sev.csv"
 VARIAVEIS_JSON = DATA_TREINO / "variaveis.json"
 AUDITORIA = DATA_FONTE / "sev_auditoria_simulacao.csv"
+GPS_FICTICIO = DATA_FONTE / "gps_ficticio.csv"
+FUROS_SIMULADOS = DATA_FONTE / "furos_simulados.csv"
 REAIS_CAMADAS = DATA_REAL / "sev_reais_reconstituidos.csv"
 REAIS_CURVAS = DATA_REAL / "sev_reais_curvas.csv"
+FUROS_A_CONFIRMAR = DATA_REAL / "furos_reais_A_CONFIRMAR.csv"
 
 # ── Divisão treino/teste ──
 TEST_SIZE = 0.20
@@ -57,6 +60,13 @@ NOMES_CLASSES_PT = {
 
 # ── Limiar de confiança ──
 LIMIAR_CONFIANCA = 0.55  # abaixo disto → "incerto"
+
+# ── Limiares de caudal para potencial a partir de furos (pressupostos — rever com orientador) ──
+LIMIAR_CAUDAL_ALTO = 3.0    # m³/h: caudal >= este → alto
+LIMIAR_CAUDAL_MEDIO = 0.8   # m³/h: caudal >= este e < alto → médio; abaixo → baixo
+
+# ── Ordem ordinal do potencial (para erro grave e kappa ponderado) ──
+ORD_POTENCIAL = {"baixo": 0, "medio": 1, "alto": 2}
 
 # ── Modelos a treinar ──
 MODELOS_CLASSIFICACAO = ["rf", "xgb"]  # SVM adicionado opcionalmente

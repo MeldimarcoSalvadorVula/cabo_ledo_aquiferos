@@ -12,6 +12,7 @@ ids = S.SEV_ID.values
 gss = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=42)
 tr_i, te_i = next(gss.split(ids, groups=ids)); tr_ids, te_ids = set(ids[tr_i]), set(ids[te_i])
 out = {}
+ORD = pd.Series({"baixo": 0, "medio": 1, "alto": 2})  # ordem real das classes (LabelEncoder ordena alfabeticamente!)
 def models(kind):
     if kind == "rf": return RandomForestClassifier(n_estimators=400, min_samples_leaf=2, random_state=42, n_jobs=-1, class_weight="balanced")
     return XGBClassifier(n_estimators=400, max_depth=5, learning_rate=0.06, subsample=0.9, colsample_bytree=0.9, random_state=42, n_jobs=-1)
@@ -38,7 +39,7 @@ for ctx in [False, True]:
     for kind in ["rf", "xgb"]:
         m = models(kind).fit(tr[feats], le.transform(tr.y_Potencial)); p = m.predict(te[feats]); y = le.transform(te.y_Potencial)
         out[f"T2_{kind}_ctx{int(ctx)}"] = dict(acc=accuracy_score(y, p), f1m=f1_score(y, p, average="macro"), kappa=cohen_kappa_score(y, p),
-                                              adj_err=float(np.mean(np.abs(y-p)>1)))
+                                              erro_grave_baixo_alto=float(np.mean(np.abs(ORD[le.inverse_transform(y)].values - ORD[le.inverse_transform(p)].values) == 2)))
         if kind == "xgb" and ctx: print(pd.DataFrame(confusion_matrix(y, p), index=le.classes_, columns=le.classes_))
 # leave-one-scenario-out (potencial, XGB, com contexto)
 SA = S.merge(A, on="SEV_ID"); feats = fs + fl["contexto"]; le = LabelEncoder().fit(SA.y_Potencial); loso = {}

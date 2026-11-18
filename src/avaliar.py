@@ -353,7 +353,7 @@ def avaliar_tudo(resultado_treino: dict):
         "",
         "## T2 — Potencial Hidrogeológico (3 classes)",
         "",
-        "| Modelo | Accuracy | F1-macro | Kappa | Adj. Error |",
+        "| Modelo | Accuracy | F1-macro | Kappa | Erro Grave |",
         "|--------|----------|----------|-------|------------|",
     ])
 
@@ -361,7 +361,7 @@ def avaliar_tudo(resultado_treino: dict):
         linhas.append(
             f"| {row['modelo']} | {row.get('accuracy', '')} | "
             f"{row.get('f1_macro', '')} | {row.get('kappa', '')} | "
-            f"{row.get('adj_err', '')} |"
+            f"{row.get('erro_grave', '')} |"
         )
 
     linhas.extend([

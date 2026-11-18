@@ -806,13 +806,84 @@ with tab_mapa:
     st.markdown(f"""
     <div class="info-box">
         <span class="material-symbols-rounded">info</span>
-        <span>As coordenadas são <strong>relativas</strong> (esquemáticas), não representam
-        posições GPS reais. As cores indicam o potencial hidrogeológico.</span>
+        <span><strong>Localização esquemática (coordenadas fictícias).</strong>
+        As posições apresentadas são aproximações geradas computacionalmente,
+        não representam medições GPS reais. As SEVs REAL_SEV1..4 têm posição
+        a confirmar pelo orientador.</span>
     </div>
     """, unsafe_allow_html=True)
 
-    if "x_rel_m" in sev_f.columns and "y_rel_m" in sev_f.columns:
+    # Carregar GPS fictício
+    gps_path = C.GPS_FICTICIO
+    if gps_path.exists():
+        gps = pd.read_csv(gps_path)
         # Usar previsões se existirem
+        if previsoes is not None and "pred_potencial" in previsoes.columns:
+            mapa_df = sev_f.merge(gps[["SEV_ID", "Latitude", "Longitude"]],
+                                  on="SEV_ID", how="left")
+            mapa_df = mapa_df.merge(
+                previsoes[["SEV_ID", "pred_potencial", "confianca_potencial"]],
+                on="SEV_ID", how="left",
+            )
+            cor_col = "pred_potencial"
+            cor_label = "Previsto"
+        else:
+            mapa_df = sev_f.merge(gps[["SEV_ID", "Latitude", "Longitude"]],
+                                  on="SEV_ID", how="left")
+            cor_col = "y_Potencial"
+            cor_label = "Potencial"
+
+        # Remover linhas sem coordenadas
+        mapa_df = mapa_df.dropna(subset=["Latitude", "Longitude"])
+
+        if len(mapa_df) > 0:
+            # Marcar SEVs reais como "posição a confirmar"
+            mapa_df["Nota"] = mapa_df["SEV_ID"].apply(
+                lambda x: "posição a confirmar" if x.startswith("REAL_") else ""
+            )
+
+            fig = px.scatter_mapbox(
+                mapa_df, lat="Latitude", lon="Longitude",
+                color=cor_col, color_discrete_map=COR,
+                hover_data=["SEV_ID", "Zona", "Dist_Costa_m", "Dist_Lagoa_m", "Nota"],
+                labels={cor_col: cor_label},
+                category_orders={cor_col: ORD},
+                zoom=12, height=620,
+            )
+            fig.update_layout(
+                mapbox_style="open-street-map",
+                margin=dict(t=10, b=10, l=10, r=10),
+            )
+            fig.update_traces(marker=dict(size=8, opacity=0.8))
+            st.plotly_chart(fig, width="stretch")
+
+            # Mapa por zona (modo técnico)
+            if modo_tecnico and "Zona" in mapa_df.columns:
+                fig = px.scatter_mapbox(
+                    mapa_df, lat="Latitude", lon="Longitude",
+                    color="Zona",
+                    hover_data=["SEV_ID", "y_Potencial"],
+                    color_discrete_sequence=px.colors.qualitative.Set2,
+                    zoom=12, height=500,
+                )
+                fig.update_layout(
+                    mapbox_style="open-street-map",
+                    margin=dict(t=10, b=10, l=10, r=10),
+                )
+                fig.update_traces(marker=dict(size=7, opacity=0.7))
+                st.plotly_chart(fig, width="stretch")
+        else:
+            st.warning("Nenhuma SEV com coordenadas disponíveis.")
+
+    elif "x_rel_m" in sev_f.columns and "y_rel_m" in sev_f.columns:
+        # Fallback: coordenadas relativas
+        st.markdown("""
+        <div class="info-box">
+            <span class="material-symbols-rounded">warning</span>
+            <span>GPS fictício não encontrado. A usar coordenadas relativas (m).</span>
+        </div>
+        """, unsafe_allow_html=True)
+
         if previsoes is not None and "pred_potencial" in previsoes.columns:
             mapa_df = sev_f.merge(
                 previsoes[["SEV_ID", "pred_potencial", "confianca_potencial"]],
@@ -828,7 +899,7 @@ with tab_mapa:
         fig = px.scatter(
             mapa_df, x="x_rel_m", y="y_rel_m",
             color=cor_col, color_discrete_map=COR,
-            hover_data=["SEV_ID", "Zona", "Dist_Costa_m", "Dist_Lagoa_m"],
+            hover_data=["SEV_ID", "Zona"],
             labels={"x_rel_m": "X (m)", "y_rel_m": "Y (m)", cor_col: cor_label},
             category_orders={cor_col: ORD},
         )
@@ -839,22 +910,8 @@ with tab_mapa:
                       legend_title=cor_label)
         st.plotly_chart(fig, width="stretch")
 
-        # Mapa por zona
-        if modo_tecnico and "Zona" in mapa_df.columns:
-            fig = px.scatter(
-                mapa_df, x="x_rel_m", y="y_rel_m",
-                color="Zona",
-                hover_data=["SEV_ID", "y_Potencial"],
-                labels={"x_rel_m": "X (m)", "y_rel_m": "Y (m)"},
-                color_discrete_sequence=px.colors.qualitative.Set2,
-            )
-            fig.update_traces(marker=dict(size=7, opacity=0.7))
-            plotly_layout(fig, height=500,
-                          title=dict(text="Distribuição por zona geográfica", font=dict(size=13)))
-            st.plotly_chart(fig, width="stretch")
-
     else:
-        st.warning("Coordenadas relativas não disponíveis nos dados.")
+        st.warning("Coordenadas não disponíveis nos dados.")
 
 
 # ════════════════════════════════════════════════════════════════════════════════

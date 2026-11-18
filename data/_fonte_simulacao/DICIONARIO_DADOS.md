@@ -55,3 +55,12 @@ Contexto opcional (`contexto`): Dist_Costa_m · Dist_Lagoa_m.
 
 ### Variáveis por SEV (`sev_base`)
 log10_rho_1..5 · h_1..4 · base_1..4 · S_total_S · T_total_Ohm_m2 · log10_rho_L · log10_rho_T · Anisotropy_lambda · Idx_Min_Rho · Idx_Max_Rho · log10_rho_min/max · Curve_Type_Code (sinais das 4 transições de ρ, 0–15) · log10_rhoa_min/max/last · Slope_Tail_rhoa · Fit_RMS_Percent.
+
+## 7. `gps_ficticio.csv` e `furos_simulados.csv` — ficheiros FICTÍCIOS (a pedido do autor)
+
+> **Aviso.** Não são localizações nem furos reais. Foram criados para poder desenhar o mapa e testar o código de validação antes de haver dados de campo. Não devem aparecer na dissertação como dados reais.
+
+* **`gps_ficticio.csv`** (1 504 linhas): `SEV_ID`, `Latitude`, `Longitude`, `Origem_GPS`. As 1 500 sondagens simuladas usam as suas coordenadas relativas (x para leste a partir da costa, y para norte) convertidas a partir de uma origem **fictícia aproximada** a Cabo Ledo (`parametros_simulacao.json`, chave `gps_ficticio`). As 4 SEVs reais (`REAL_SEV1..4`) estão em P01 (SEV1 e SEV2, mesmo centro) e P02 (SEV3 e SEV4, mesmo centro, 1,5 km a sul): são **placeholders** a substituir pelo GPS real.
+* **`furos_simulados.csv`** (40 furos, colunas iguais ao `furos_reais_TEMPLATE.csv` mais `Origem = simulado`): 12 em pontos de potencial alto, 12 médio e 16 baixo. Cada furo fica a 20–300 m de uma sondagem simulada e herda a verdade dessa sondagem com **variação lateral** (±12 % na profundidade) e **erro de medição** independente da inversão (SDT ±12 %, caudal sorteado por classe de potencial). Os furos secos têm profundidade total entre 30 e 80 m e topo de aquífero vazio. `Data_Perfuracao` fica em branco de propósito.
+* **Limite.** Como vêm do mesmo simulador que os dados de treino, só servem para testar o pipeline. Não provam desempenho de campo.
+* Regeneração sem tocar nos dados de treino: `python src/gerar_dataset.py extras .` (semente própria, SEED + 1).

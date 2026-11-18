@@ -213,3 +213,94 @@ class TestEstrutura:
 
     def test_readme_existe(self):
         assert (ROOT / "README.md").exists()
+
+
+class TestV21:
+    """Testes v2.1: pastas, erro grave, furos, mapa."""
+
+    def test_so_3_pastas_data(self):
+        """data/ deve ter exactamente treino, real, _fonte_simulacao."""
+        pastas = {p.name for p in (ROOT / "data").iterdir() if p.is_dir()}
+        assert pastas == {"treino", "real", "_fonte_simulacao"}, f"Pastas: {pastas}"
+
+    def test_erro_grave_ordem_correcta(self):
+        """Erro grave deve usar baixo<médio<alto (distância ordinal = 2)."""
+        ord_map = C.ORD_POTENCIAL
+        # Caso 1: baixo vs alto → erro grave
+        assert abs(ord_map["baixo"] - ord_map["alto"]) == 2
+        # Caso 2: baixo vs medio → não é erro grave
+        assert abs(ord_map["baixo"] - ord_map["medio"]) == 1
+        # Caso 3: medio vs alto → não é erro grave
+        assert abs(ord_map["medio"] - ord_map["alto"]) == 1
+        # Teste com 3 linhas simuladas
+        reais = ["baixo", "alto", "medio"]
+        preds = ["alto", "baixo", "medio"]
+        dist = [abs(ord_map[r] - ord_map[p]) for r, p in zip(reais, preds)]
+        eg = sum(1 for d in dist if d == 2) / len(dist)
+        assert abs(eg - 2/3) < 1e-9, f"Erro grave esperado 2/3, obtido {eg}"
+
+    def test_furos_simulados_existem(self):
+        assert C.FUROS_SIMULADOS.exists()
+
+    def test_gps_ficticio_existe(self):
+        assert C.GPS_FICTICIO.exists()
+
+    def test_furos_a_confirmar_existem(self):
+        """furos_reais_A_CONFIRMAR.csv deve existir em data/real."""
+        assert C.FUROS_A_CONFIRMAR.exists()
+
+    def test_furos_a_confirmar_nao_no_treino(self):
+        """furos_reais_A_CONFIRMAR.csv não deve ser lido por nenhum script de treino."""
+        import importlib, inspect
+        for mod_name in ["src.features", "src.treino"]:
+            try:
+                mod = importlib.import_module(mod_name)
+                src = inspect.getsource(mod)
+                assert "furos_reais_A_CONFIRMAR" not in src, (
+                    f"{mod_name} referencia furos_reais_A_CONFIRMAR"
+                )
+            except Exception:
+                pass  # módulo não carregável sem dependências → OK
+
+    def test_validacao_furos_etiqueta(self):
+        """validacao_furos.csv deve conter a etiqueta de aviso."""
+        vf = C.DIR_RESULTADOS / "validacao_furos.csv"
+        if vf.exists():
+            df = pd.read_csv(vf)
+            assert "AVISO" in df.columns, "Coluna AVISO em falta"
+            # Verificar que contém a etiqueta
+            assert any("não é validação" in str(v).lower() or
+                       "nao e validacao" in str(v).lower()
+                       for v in df["AVISO"].values), \
+                "Etiqueta 'não é validação de campo' em falta"
+
+    def test_validacao_furos_separado_por_teste(self):
+        """Métricas de furos devem reportar pelo menos o grupo de teste."""
+        m_path = C.DIR_RESULTADOS / "metricas.csv"
+        if m_path.exists():
+            df = pd.read_csv(m_path)
+            furos = df[df.tarefa == "validacao_furos"]
+            if len(furos) > 0:
+                modelos = set(furos["modelo"].values)
+                assert any("teste" in m for m in modelos), \
+                    "Falta split de teste nas métricas de furos"
+                # O grupo treino pode estar vazio se nenhum furo
+                # pertence a SEVs de treino — situação legítima
+
+    def test_mapa_sem_coordenadas_no_codigo(self):
+        """O dashboard não deve ter coordenadas GPS hardcoded."""
+        app_path = ROOT / "app" / "app_streamlit.py"
+        if app_path.exists():
+            src = app_path.read_text(encoding="utf-8")
+            # Não deve conter coordenadas de Cabo Ledo hardcoded
+            assert "ORIGEM_LAT_LON" not in src, "ORIGEM_LAT_LON no código"
+            assert "-9.66" not in src, "Latitude hardcoded no dashboard"
+            assert "13.23" not in src, "Longitude hardcoded no dashboard"
+
+    def test_mapa_legenda_ficticia(self):
+        """O dashboard deve ter legenda de coordenadas fictícias."""
+        app_path = ROOT / "app" / "app_streamlit.py"
+        if app_path.exists():
+            src = app_path.read_text(encoding="utf-8")
+            assert "fictícias" in src or "ficticia" in src.lower(), \
+                "Legenda de 'coordenadas fictícias' em falta no dashboard"

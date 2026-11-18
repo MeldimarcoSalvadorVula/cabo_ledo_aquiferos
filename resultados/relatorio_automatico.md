@@ -19,12 +19,12 @@
 
 ## T2 — Potencial Hidrogeológico (3 classes)
 
-| Modelo | Accuracy | F1-macro | Kappa | Adj. Error |
+| Modelo | Accuracy | F1-macro | Kappa | Erro Grave |
 |--------|----------|----------|-------|------------|
-| T2_rf_ctx0 | 0.77 | 0.7383 | 0.6241 | 0.0533 |
-| T2_xgb_ctx0 | 0.7433 | 0.7098 | 0.5791 | 0.0633 |
-| T2_rf_ctx1 | 0.7633 | 0.7301 | 0.6137 | 0.0567 |
-| T2_xgb_ctx1 | 0.7433 | 0.7091 | 0.5826 | 0.0767 |
+| T2_rf_ctx0 | 0.77 | 0.7383 | 0.6241 | 0.0633 |
+| T2_xgb_ctx0 | 0.7433 | 0.7098 | 0.5791 | 0.07 |
+| T2_rf_ctx1 | 0.7633 | 0.7301 | 0.6137 | 0.07 |
+| T2_xgb_ctx1 | 0.7433 | 0.7091 | 0.5826 | 0.06 |
 
 ## T3 — Profundidade do Aquífero
 
