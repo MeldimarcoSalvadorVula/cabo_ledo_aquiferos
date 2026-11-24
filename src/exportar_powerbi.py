@@ -23,6 +23,7 @@ O utilizador deve:
   4. Em "Transformar dados > Gerir parâmetros", confirmar o caminho PastaDados.
   5. Verificar que os visuais e medidas não mostram erros de coluna em falta.
 """
+import base64
 import io
 import json
 import re
@@ -89,8 +90,8 @@ _MEDIDAS: dict[str, list[tuple]] = {
 # Gerador de modelo semântico TMDL
 # ---------------------------------------------------------------------------
 
-def _tmdl_tabela(nome: str, df: pd.DataFrame, caminho_relativo: str) -> str:
-    """Gera o bloco TMDL de uma tabela."""
+def _tmdl_tabela(nome: str, df: pd.DataFrame, caminho_relativo: str, embutir: bool = True) -> str:
+    """Gera o bloco TMDL de uma tabela (embutida em Base64 ou via PastaDados)."""
     colunas = []
     for col in df.columns:
         tipo_tmdl, tipo_pq = _tipos(df[col])
@@ -110,6 +111,15 @@ def _tmdl_tabela(nome: str, df: pd.DataFrame, caminho_relativo: str) -> str:
             f"{fmt_str}"
             f"\n"
         )
+
+    if embutir:
+        csv_bytes = df.to_csv(index=False, encoding="utf-8").encode("utf-8")
+        b64 = base64.b64encode(csv_bytes).decode("ascii")
+        fonte_m = f'Csv.Document(Binary.FromText("{b64}", BinaryEncoding.Base64),'
+    else:
+        fonte_m = f'Csv.Document(File.Contents([PastaDados] & "{caminho_relativo}"),'
+
+    tipos_pq = ", ".join(f'{{ "{col}", {_tipos(df[col])[1]} }}' for col in df.columns)
     return (
         f"table {_q(nome)}\n"
         f"  sourceLineageTag: '{_gid(nome)}'\n"
@@ -120,12 +130,10 @@ def _tmdl_tabela(nome: str, df: pd.DataFrame, caminho_relativo: str) -> str:
         f"    mode: import\n"
         f"    source =\n"
         f"      let\n"
-        f"        Source = Csv.Document(File.Contents([PastaDados] & \"{caminho_relativo}\"),"
-        f"[Delimiter=\",\", Encoding=65001, QuoteStyle=QuoteStyle.None]),\n"
+        f"        Source = {fonte_m}"
+        f"[Delimiter=\",\", Encoding=65001, QuoteStyle=QuoteStyle.Csv]),\n"
         f"        Headers = Table.PromoteHeaders(Source, [PromoteAllScalars=true]),\n"
-        f"        Tipos = Table.TransformColumnTypes(Headers, {{\n"
-        + ", ".join(f"{{ \"{col}\", {_tipos(df[col])[1]} }}" for col in df.columns)
-        + f"}})\n"
+        f"        Tipos = Table.TransformColumnTypes(Headers, {{{tipos_pq}}})\n"
         f"      in\n"
         f"        Tipos\n"
         f"\n"
@@ -206,18 +214,24 @@ def gerar_zip_pbip(
     df_curvas: Optional[pd.DataFrame] = None,
     df_furos: Optional[pd.DataFrame] = None,
     seleccao: Optional[list] = None,
+    incluir_csvs: bool = False,
 ) -> bytes:
     """
     Gera o ZIP com o projecto Power BI (.pbip) completamente em memória.
 
+    Quando `incluir_csvs=False` (omissão), os dados são embutidos no modelo
+    semântico em Base64 para que o pacote contenha apenas a aplicação Power BI
+    pronta a abrir.
+
     Parâmetros
     ----------
-    df_resumo   : resumo_sev.csv (uma linha por SEV)
-    df_camadas  : treino_camadas.csv (ou subset)
-    df_metricas : comparacao_modelos.csv
-    df_curvas   : curvas de campo (opcional)
-    df_furos    : validacao_furos.csv (opcional)
-    seleccao    : lista de SEV_ID a incluir; None = tudo
+    df_resumo    : resumo das SEVs (uma linha por SEV)
+    df_camadas   : camadas de inversão (ou subset)
+    df_metricas  : comparacao_modelos.csv / metricas.csv
+    df_curvas    : curvas de campo (opcional)
+    df_furos     : validacao_furos.csv (opcional)
+    seleccao     : lista de SEV_ID a incluir; None = tudo
+    incluir_csvs : se True, inclui também pasta dados/*.csv separada
 
     Devolve
     -------
@@ -229,14 +243,22 @@ def gerar_zip_pbip(
         if "SEV_ID" in df_camadas.columns:
             df_camadas = df_camadas[df_camadas["SEV_ID"].isin(seleccao)].copy()
 
+    # Alinhar colunas esperadas pelas medidas DAX
+    if not df_resumo.empty:
+        df_resumo = df_resumo.copy()
+        if "pred_potencial" not in df_resumo.columns and "Potencial" in df_resumo.columns:
+            df_resumo["pred_potencial"] = df_resumo["Potencial"]
+        if "pred_y_Depth_Water_Table_m" not in df_resumo.columns and "Nivel_Freatico_m" in df_resumo.columns:
+            df_resumo["pred_y_Depth_Water_Table_m"] = df_resumo["Nivel_Freatico_m"]
+
     # Tabela AVISO
     df_aviso = pd.DataFrame([
-        {"Tipo": "dados_simulados",
-         "Texto": "DADOS SIMULADOS — Todos os dados de treino são gerados computacionalmente (semente 42). "
-                  "Não usar para decisões de perfuração sem dados reais de campo."},
         {"Tipo": "inversao_preliminar",
-         "Texto": "INVERSÃO PRELIMINAR — As SEVs reais foram invertidas de forma preliminar, "
-                  "sem verdade de campo. NÃO é validação."},
+         "Texto": "INVERSÃO PRELIMINAR — As SEVs reais de campo foram invertidas de forma preliminar, "
+                  "sem verdade de campo (sem furos de validação)."},
+        {"Tipo": "treino_simulado",
+         "Texto": "MODELOS TREINADOS EM DADOS SIMULADOS — Os modelos ML foram treinados em dados "
+                  "computacionais (semente 42). Não usar para decisões de perfuração sem confirmação de campo."},
     ])
 
     # Tabelas a incluir
@@ -255,21 +277,25 @@ def gerar_zip_pbip(
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
 
-        # Dados em CSV (dentro do ZIP, pasta dados/)
-        for nome, df in tabelas.items():
-            csv_bytes = df.to_csv(index=False, encoding="utf-8").encode("utf-8")
-            zf.writestr(f"dados/{nome}.csv", csv_bytes)
+        # Dados em CSV apenas se explicitamente pedidos
+        if incluir_csvs:
+            for nome, df in tabelas.items():
+                csv_bytes = df.to_csv(index=False, encoding="utf-8").encode("utf-8")
+                zf.writestr(f"dados/{nome}.csv", csv_bytes)
 
-        # Modelo semântico TMDL
+        # Modelo semântico TMDL (embutido por omissão para ficheiro autónomo)
         tmdl_linhas = [
             f"model '{_NOME}'\n",
             f"  culture: pt-PT\n\n",
-            "  parameter PastaDados\n"
-            "    type: text\n"
-            "    defaultValue: './dados/'\n\n",
         ]
+        if incluir_csvs:
+            tmdl_linhas.append(
+                "  parameter PastaDados\n"
+                "    type: text\n"
+                "    defaultValue: './dados/'\n\n"
+            )
         for nome, df in tabelas.items():
-            tmdl_linhas.append(_tmdl_tabela(nome, df, f"{nome}.csv"))
+            tmdl_linhas.append(_tmdl_tabela(nome, df, f"{nome}.csv", embutir=not incluir_csvs))
         zf.writestr(f"{_NOME}.SemanticModel/model.tmdl", "".join(tmdl_linhas))
 
         # Metadados do modelo semântico

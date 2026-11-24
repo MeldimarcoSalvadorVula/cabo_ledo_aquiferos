@@ -406,16 +406,11 @@ class TestAppEstatico:
         # Deve aceitar stg
         assert "stg" in conteudo.lower()
 
-    def test_admin_via_secrets_ou_env(self):
-        """A autenticação de admin não deve ter senha hardcoded como valor literal."""
+    def test_sem_admin_e_sem_senhas_hardcoded(self):
+        """Dashboard não deve ter painel de administração nem senhas hardcoded."""
         conteudo = self._ler_app()
-        # Deve referenciar st.secrets ou os.environ
-        assert "st.secrets" in conteudo or "os.environ" in conteudo, \
-            "Admin deve ser verificado via st.secrets ou os.environ"
-        # Nunca deve ter senhas literais comuns atribuídas directamente
-        # (padrão: correct = "senha_literal" ou ADMIN_PASSWORD = "valor")
-        import re
-        # Detetar atribuições directas de senha (ex: correct = "admin123")
+        assert "ADMIN_PASSWORD" not in conteudo, \
+            "Área de administração deveria ter sido removida da barra lateral"
         padroes_perigosos = [
             r'correct\s*=\s*["\']admin\d+["\']',
             r'ADMIN_PASSWORD\s*=\s*["\'][^"\']{3,}["\']',
