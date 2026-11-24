@@ -1,0 +1,7 @@
+real,calcario,confinado,livre,salino_costeiro,sem_aquifero,semiconfinado
+calcario,10,0,7,0,0,0
+confinado,1,26,4,0,1,0
+livre,10,4,106,15,9,5
+salino_costeiro,1,1,7,43,0,1
+sem_aquifero,0,2,2,0,13,0
+semiconfinado,1,0,7,0,0,24

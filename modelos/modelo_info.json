@@ -6,6 +6,9 @@
     "T1_xgb_ctx0": {
       "ficheiro": "T1_xgb_ctx0.joblib"
     },
+    "T1_svm_ctx0": {
+      "ficheiro": "T1_svm_ctx0.joblib"
+    },
     "T1_rf_ctx1": {
       "ficheiro": "T1_rf_ctx1.joblib"
     },
@@ -21,6 +24,9 @@
     "T2_xgb_ctx0": {
       "ficheiro": "T2_xgb_ctx0.joblib"
     },
+    "T2_svm_ctx0": {
+      "ficheiro": "T2_svm_ctx0.joblib"
+    },
     "T2_rf_ctx1": {
       "ficheiro": "T2_rf_ctx1.joblib"
     },
@@ -30,21 +36,73 @@
     "T2_rf_ctx0_cal": {
       "ficheiro": "T2_rf_ctx0_cal.joblib"
     },
+    "T5_rf": {
+      "ficheiro": "T5_rf.joblib"
+    },
+    "T5_xgb": {
+      "ficheiro": "T5_xgb.joblib"
+    },
+    "T5_svm": {
+      "ficheiro": "T5_svm.joblib"
+    },
     "T3_xgb": {
       "ficheiro": "T3_xgb.joblib"
     },
     "T3_clf_candidata": {
       "ficheiro": "T3_clf_candidata.joblib"
     },
+    "T3a_svm": {
+      "ficheiro": "T3a_svm.joblib"
+    },
+    "T3b_xgb": {
+      "ficheiro": "T3b_xgb.joblib"
+    },
+    "T3b_rf": {
+      "ficheiro": "T3b_rf.joblib"
+    },
+    "T3b_svm": {
+      "ficheiro": "T3b_svm.joblib"
+    },
+    "T3c_xgb": {
+      "ficheiro": "T3c_xgb.joblib"
+    },
+    "T3c_rf": {
+      "ficheiro": "T3c_rf.joblib"
+    },
+    "T3c_svm": {
+      "ficheiro": "T3c_svm.joblib"
+    },
+    "T3d_xgb": {
+      "ficheiro": "T3d_xgb.joblib"
+    },
+    "T3d_rf": {
+      "ficheiro": "T3d_rf.joblib"
+    },
+    "T3d_svm": {
+      "ficheiro": "T3d_svm.joblib"
+    },
+    "T3e_xgb": {
+      "ficheiro": "T3e_xgb.joblib"
+    },
+    "T3e_rf": {
+      "ficheiro": "T3e_rf.joblib"
+    },
+    "T3e_svm": {
+      "ficheiro": "T3e_svm.joblib"
+    },
     "T4_rf": {
       "ficheiro": "T4_rf.joblib"
     },
     "T4_xgb": {
       "ficheiro": "T4_xgb.joblib"
+    },
+    "T4_svm": {
+      "ficheiro": "T4_svm.joblib"
     }
   },
   "seed": 42,
   "test_size": 0.2,
+  "versao": "3.0",
   "features": {
     "T1_camadas_base": [
       "Layer_Index",
@@ -110,6 +168,14 @@
       "alto",
       "baixo",
       "medio"
+    ],
+    "classes_tipo_aquifero": [
+      "calcario",
+      "confinado",
+      "livre",
+      "salino_costeiro",
+      "sem_aquifero",
+      "semiconfinado"
     ]
   }
 }
