@@ -10,3 +10,7 @@ gatherUsageStats = false
 
 [server]
 headless = true
+maxUploadSize = 5
+
+[runner]
+fastReruns = true
