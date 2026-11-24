@@ -2,6 +2,7 @@
 """textos_pt.py — Todos os textos visíveis ao público, num só sítio.
 
 Linguagem: Português (Angola), simples e acessível.
+v3 — inclui tipos de aquífero, profundidades múltiplas, dados reais.
 """
 
 TITULO_APP = "Sistema de Avaliação do Potencial de Aquíferos — Cabo Ledo"
@@ -9,10 +10,16 @@ SUBTITULO = "Modelação preditiva para apoio à prospecção de água subterrâ
 
 # ── Banner obrigatório ──
 BANNER_SIMULADO = (
-    "AVISO IMPORTANTE: Todos os dados utilizados neste sistema são "
-    "SIMULADOS (gerados computacionalmente). Não são medições de campo. "
+    "AVISO IMPORTANTE: Todos os dados de TREINO utilizados neste sistema são "
+    "SIMULADOS (gerados computacionalmente, semente 42). Não são medições de campo. "
     "Os resultados servem para demonstrar e validar a metodologia, não para "
     "tomar decisões sobre perfuração sem dados reais."
+)
+
+BANNER_REAL = (
+    "⚠ Os resultados nas SEV reais são de inversão preliminar, "
+    "sem verdade de campo — NÃO é validação. "
+    "Recomenda-se rever com IPI2Win ou pyGIMLi e dados de furos."
 )
 
 # ── Nomes dos separadores ──
@@ -71,13 +78,21 @@ O sistema usa **machine learning** para:
 2. **Avaliar potencial** (T2): Classifica cada SEV como tendo potencial 
    baixo, médio ou alto para captação de água subterrânea
    
-3. **Estimar profundidade** (T3): Prevê a que profundidade se encontra 
-   o topo do melhor aquífero
+3. **Estimar profundidade** (T3a-e): Prevê a profundidade do topo do aquífero,
+   do nível freático, da espessura do aquífero, do topo da argila e do substrato
+
+4. **Estimar qualidade da água** (T4): Indica se a água é provavelmente
+   doce, salobra ou salgada (resultado indicativo, não substitui análise laboratorial)
+
+5. **Classificar tipo de aquífero** (T5): Identifica se o aquífero é
+   livre, semiconfinado, confinado, calcário, salino costeiro ou sem aquífero
 
 ### Limitações
 
 - Os dados de treino são **simulados** (não são medições de campo)
 - Os modelos reflectem a física simplificada da simulação
+- A estratigrafia simulada é regular: 73 % dos aquíferos estão na camada 3,
+  o que pode inflar a importância de variáveis da camada 3
 - Para aplicação real, é necessário:
   - Dados de SEVs reais com GPS
   - Dados de furos de prospecção para validação
@@ -108,6 +123,15 @@ CORES_CAMADA = {
     "folhelho_gipsifero": "#9b59b6",
 }
 
+CORES_TIPO_AQUIFERO = {
+    "livre": "#3498db",
+    "semiconfinado": "#2ecc71",
+    "confinado": "#e67e22",
+    "calcario": "#95a5a6",
+    "salino_costeiro": "#e74c3c",
+    "sem_aquifero": "#bdc3c7",
+}
+
 # ── Nomes legíveis (português) ──
 NOMES_CLASSES_PT = {
     "areia_seca": "Areia Seca",
@@ -120,10 +144,22 @@ NOMES_CLASSES_PT = {
     "baixo": "Baixo",
     "medio": "Médio",
     "alto": "Alto",
+    # Tipos de aquífero
+    "livre": "Livre",
+    "semiconfinado": "Semiconfinado",
+    "confinado": "Confinado",
+    "calcario": "Calcário",
+    "salino_costeiro": "Salino Costeiro",
+    "sem_aquifero": "Sem Aquífero",
+    # Qualidade
+    "doce": "Doce",
+    "salobra": "Salobra",
+    "salgada": "Salgada",
+    "nao_aplicavel": "Sem Aquífero",
 }
 
 # ── Rodapé ──
 RODAPE = (
     "Projecto académico — Universidade · 2026 · "
-    "Todos os dados são simulados para fins de demonstração."
+    "Todos os dados de treino são simulados para fins de demonstração."
 )

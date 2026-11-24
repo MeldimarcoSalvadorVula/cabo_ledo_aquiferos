@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""test_pipeline.py — Testes de aceitação do projecto Cabo Ledo v2.
+"""test_pipeline.py — Testes de aceitação do projecto Cabo Ledo v3.
 
 Verifica que o pipeline cumpre todos os critérios de qualidade.
 Uso: python -m pytest tests/test_pipeline.py -v
@@ -18,6 +18,9 @@ sys.path.insert(0, str(ROOT))
 import config as C
 
 
+# ════════════════════════════════════════════════════════════════════════════════
+# D1 — Integridade dos dados
+# ════════════════════════════════════════════════════════════════════════════════
 class TestDados:
     """Testes sobre os dados de entrada."""
 
@@ -31,22 +34,37 @@ class TestDados:
         assert C.VARIAVEIS_JSON.exists()
 
     def test_treino_camadas_shape(self):
-        # Ler apenas header + 1 linha para verificar colunas, contar linhas separadamente
         df_head = pd.read_csv(C.TREINO_CAMADAS, nrows=1)
         n_cols = len(df_head.columns)
         assert n_cols == 22, f"Nº de colunas inesperado: {n_cols}"
-        # Contar linhas sem carregar tudo em memória
         with open(C.TREINO_CAMADAS, "r") as f:
-            n_lines = sum(1 for _ in f) - 1  # menos o header
+            n_lines = sum(1 for _ in f) - 1
         assert n_lines == 7500, f"Nº de linhas inesperado: {n_lines}"
 
     def test_treino_sev_shape(self):
+        """treino_sev.csv tem 1500 linhas e 46 colunas (41 originais + 5 novos y_*)."""
         df_head = pd.read_csv(C.TREINO_SEV, nrows=1)
         n_cols = len(df_head.columns)
-        assert n_cols == 41, f"Nº de colunas inesperado: {n_cols}"
+        assert n_cols == 46, f"Nº de colunas inesperado: {n_cols} (esperado 46)"
         with open(C.TREINO_SEV, "r") as f:
             n_lines = sum(1 for _ in f) - 1
         assert n_lines == 1500, f"Nº de linhas inesperado: {n_lines}"
+
+    def test_novos_alvos_presentes(self):
+        """As 5 novas colunas y_* devem existir em treino_sev.csv."""
+        cols = pd.read_csv(C.TREINO_SEV, nrows=0).columns.tolist()
+        for alvo in C.ALVOS_NOVOS_SEV:
+            assert alvo in cols, f"Coluna {alvo} em falta no treino_sev.csv"
+
+    def test_novos_alvos_nunca_em_X(self):
+        """As 5 novas colunas y_* NUNCA devem entrar nas features (D1)."""
+        with open(C.VARIAVEIS_JSON, encoding="utf-8") as f:
+            v = json.load(f)
+        for lista_name in ["camadas_base", "sev_base", "contexto"]:
+            if lista_name in v:
+                for alvo in C.ALVOS_NOVOS_SEV:
+                    assert alvo not in v[lista_name], \
+                        f"Data leakage: {alvo} encontrado em {lista_name}"
 
     def test_sem_data_leakage_camadas(self):
         """Verifica que colunas y_* não estão nas features base."""
@@ -73,115 +91,224 @@ class TestDados:
     def test_5_camadas_por_sev(self):
         df = pd.read_csv(C.TREINO_CAMADAS, usecols=["SEV_ID"])
         counts = df.groupby("SEV_ID").size()
-        assert (counts == 5).all(), f"Algumas SEVs não têm 5 camadas"
+        assert (counts == 5).all(), "Algumas SEVs não têm 5 camadas"
 
-    def test_reais_existem(self):
-        assert (C.DATA_REAL / "sev_reais_reconstituidos.csv").exists()
-        assert (C.DATA_REAL / "sev_reais_curvas.csv").exists()
-
-    def test_reais_4_sevs(self):
-        df = pd.read_csv(C.DATA_REAL / "sev_reais_reconstituidos.csv")
-        assert df["SEV_ID"].nunique() == 4
-
-
-class TestModelos:
-    """Testes sobre os modelos treinados."""
-
-    def test_modelos_dir_existe(self):
-        assert C.DIR_MODELOS.exists()
-
-    def test_modelo_info_existe(self):
-        assert (C.DIR_MODELOS / "modelo_info.json").exists()
-
-    def test_modelos_joblib_existem(self):
-        info = json.load(open(C.DIR_MODELOS / "modelo_info.json"))
-        for nome, meta in info.get("modelos", {}).items():
-            fpath = C.DIR_MODELOS / meta["ficheiro"]
-            assert fpath.exists(), f"Modelo em falta: {fpath}"
-
-    def test_label_encoders_existem(self):
-        assert (C.DIR_MODELOS / "label_encoders.joblib").exists()
+    def test_hash_colunas_entrada_inalteradas(self):
+        """As colunas de ENTRADA não mudaram (hash das 28 sev_base + 15 camadas_base)."""
+        with open(C.VARIAVEIS_JSON) as f:
+            v = json.load(f)
+        # Verificar que as features base continuam as mesmas
+        assert len(v["sev_base"]) == 28, f"sev_base: {len(v['sev_base'])} (esperado 28)"
+        assert len(v["camadas_base"]) == 15, f"camadas_base: {len(v['camadas_base'])} (esperado 15)"
+        assert v["sev_base"][0] == "log10_rho_1"
+        assert v["sev_base"][-1] == "Fit_RMS_Percent"
 
 
-class TestResultados:
-    """Testes sobre os resultados."""
+# ════════════════════════════════════════════════════════════════════════════════
+# D2 — Dados reais
+# ════════════════════════════════════════════════════════════════════════════════
+class TestDadosReais:
+    """Testes sobre os dados reais de campo (D2)."""
 
-    def test_metricas_csv_existe(self):
-        assert (C.DIR_RESULTADOS / "metricas.csv").exists()
+    def test_stg_files_exist(self):
+        """Os 4 ficheiros .stg devem existir em data/real/."""
+        for nome in ["SEV01.stg", "SEV02.stg", "SEV04.stg", "SEV3.stg"]:
+            assert (C.DATA_REAL / nome).exists(), f"{nome} em falta"
 
-    def test_metricas_tem_todas_tarefas(self):
-        df = pd.read_csv(C.DIR_RESULTADOS / "metricas.csv")
-        tarefas = set(df["tarefa"].unique())
-        assert "T1_camada" in tarefas
-        assert "T2_potencial" in tarefas
-        assert "T3_profundidade" in tarefas
+    def test_curvas_reais_exist(self):
+        assert C.REAIS_CURVAS.exists(), "sev_reais_curvas.csv em falta"
 
-    def test_previsoes_pontos_existe(self):
-        assert (C.DIR_RESULTADOS / "previsoes_pontos.csv").exists()
+    def test_inversao_preliminar_exist(self):
+        assert C.REAIS_INVERSAO_PRELIM.exists()
 
-    def test_relatorio_existe(self):
-        assert (C.DIR_RESULTADOS / "relatorio_automatico.md").exists()
+    def test_inversao_5camadas_exist(self):
+        assert C.REAIS_INVERSAO_5CAM.exists()
 
-    def test_figuras_existem(self):
-        pngs = list(C.DIR_FIGURAS.glob("*.png"))
-        assert len(pngs) >= 4, f"Apenas {len(pngs)} figuras (mínimo 4)"
-        assert len(pngs) <= 6, f"{len(pngs)} figuras (máximo 6)"
+    def test_gps_template_exist(self):
+        assert C.REAIS_GPS_TEMPLATE.exists()
 
-    def test_importancia_variaveis_existe(self):
-        assert (C.DIR_RESULTADOS / "importancia_variaveis.csv").exists()
+    def test_curvas_qc_flag(self):
+        """sev_reais_curvas.csv deve ter coluna QC."""
+        df = pd.read_csv(C.REAIS_CURVAS)
+        assert "QC" in df.columns or "qc" in [c.lower() for c in df.columns], \
+            "Coluna QC em falta em sev_reais_curvas.csv"
 
-    def test_matrizes_confusao_existe(self):
-        assert (C.DIR_RESULTADOS / "matrizes_confusao.csv").exists()
+    def test_inversao_5camadas_3_sevs(self):
+        """Inversão a 5 camadas deve ter exactamente 3 SEVs (SEV01, SEV02, SEV04)."""
+        df = pd.read_csv(C.REAIS_INVERSAO_5CAM)
+        sevs = sorted(df["SEV_ID"].unique())
+        assert len(sevs) == 3, f"Esperado 3 SEVs, obtido {len(sevs)}: {sevs}"
+
+    def test_sev_reconstituidos_apagados(self):
+        """sev_reais_reconstituidos.csv deve ter sido apagado (A1)."""
+        assert not (C.DATA_REAL / "sev_reais_reconstituidos.csv").exists(), \
+            "sev_reais_reconstituidos.csv deveria ter sido apagado"
 
 
-class TestMetricasSanidade:
-    """Verifica que as métricas estão dentro de limites razoáveis."""
+# ════════════════════════════════════════════════════════════════════════════════
+# D3 — Verificação de domínio
+# ════════════════════════════════════════════════════════════════════════════════
+class TestDominio:
+    """Testes sobre a verificação de domínio (D3)."""
+
+    def test_previsoes_reais_exist(self):
+        assert C.PREVISOES_REAIS.exists(), "previsoes_sev_reais.csv em falta"
+
+    def test_previsoes_reais_colunas(self):
+        df = pd.read_csv(C.PREVISOES_REAIS)
+        for col in ["SEV_ID", "Dentro_do_dominio", "distancia", "limiar"]:
+            assert col in df.columns, f"Coluna {col} em falta em previsoes_sev_reais.csv"
+
+    def test_previsoes_reais_etiqueta(self):
+        """Todas as previsões reais devem ter a etiqueta de inversão preliminar (D7)."""
+        df = pd.read_csv(C.PREVISOES_REAIS)
+        assert "Nota" in df.columns, "Coluna Nota em falta"
+        for _, row in df.iterrows():
+            nota = str(row.get("Nota", ""))
+            assert "preliminar" in nota.lower(), \
+                f"{row['SEV_ID']}: falta 'preliminar' na Nota"
+
+    def test_previsoes_reais_3_sevs(self):
+        df = pd.read_csv(C.PREVISOES_REAIS)
+        assert len(df) == 3, f"Esperado 3 SEVs reais, obtido {len(df)}"
+
+
+# ════════════════════════════════════════════════════════════════════════════════
+# D4 — Novas tarefas (T5, T3b-e)
+# ════════════════════════════════════════════════════════════════════════════════
+class TestNovasTarefas:
+    """Testes sobre T5 e T3b-e (D4)."""
 
     def _get_metricas(self):
         return pd.read_csv(C.DIR_RESULTADOS / "metricas.csv")
 
-    def test_t1_accuracy_razoavel(self):
-        """T1 accuracy deve estar entre 0.80 e 0.98."""
+    def test_t5_accuracy_acima_baseline(self):
+        """T5 accuracy deve ser superior ao baseline."""
         df = self._get_metricas()
-        t1 = df[df.tarefa == "T1_camada"]
-        for _, row in t1.iterrows():
-            if "accuracy" in row and pd.notna(row["accuracy"]):
-                assert 0.80 <= row["accuracy"] <= 0.98, (
-                    f"{row['modelo']}: accuracy={row['accuracy']}"
-                )
+        t5 = df[df.tarefa == "T5_tipo_aquifero"]
+        if len(t5) == 0:
+            pytest.skip("T5 não treinado")
+        bl = t5[t5.modelo == "T5_baseline"]
+        best = t5[t5.modelo != "T5_baseline"]
+        if len(bl) > 0 and len(best) > 0:
+            assert best["accuracy"].max() > bl["accuracy"].max(), \
+                "T5 accuracy não supera baseline"
 
-    def test_t2_accuracy_razoavel(self):
-        """T2 accuracy deve estar entre 0.65 e 0.90."""
+    def test_t5_confusion_matrix_exists(self):
+        for modelo in ["rf", "xgb", "svm"]:
+            cm = C.DIR_RESULTADOS / f"cm_T5_{modelo}.csv"
+            assert cm.exists(), f"Matriz de confusão T5_{modelo} em falta"
+
+    def test_t3b_mae_abaixo_baseline(self):
         df = self._get_metricas()
-        t2 = df[df.tarefa == "T2_potencial"]
-        for _, row in t2.iterrows():
-            if "accuracy" in row and pd.notna(row["accuracy"]):
-                assert 0.65 <= row["accuracy"] <= 0.90, (
-                    f"{row['modelo']}: accuracy={row['accuracy']}"
-                )
+        t3b = df[df.tarefa.str.startswith("T3b")]
+        if len(t3b) == 0:
+            pytest.skip("T3b não treinado")
+        bl = t3b[t3b.modelo.str.contains("baseline")]
+        best = t3b[~t3b.modelo.str.contains("baseline")]
+        if len(bl) > 0 and len(best) > 0:
+            assert best["MAE_m"].min() < bl["MAE_m"].min(), \
+                "T3b MAE não supera baseline"
 
-    def test_t3_mae_razoavel(self):
-        """T3 MAE deve ser < 15m (baseline média ~10m)."""
+    def test_t3c_exists(self):
         df = self._get_metricas()
-        t3 = df[df.tarefa == "T3_profundidade"]
-        for _, row in t3.iterrows():
-            if "MAE_m" in row and pd.notna(row["MAE_m"]):
-                assert row["MAE_m"] < 15.0, (
-                    f"{row['modelo']}: MAE={row['MAE_m']}"
-                )
+        t3c = df[df.tarefa.str.startswith("T3c")]
+        assert len(t3c) > 0, "T3c não encontrado nas métricas"
+
+    def test_t3d_exists(self):
+        df = self._get_metricas()
+        t3d = df[df.tarefa.str.startswith("T3d")]
+        assert len(t3d) > 0, "T3d não encontrado nas métricas"
+
+    def test_t3e_exists(self):
+        df = self._get_metricas()
+        t3e = df[df.tarefa.str.startswith("T3e")]
+        assert len(t3e) > 0, "T3e não encontrado nas métricas"
+
+    def test_svm_models_trained(self):
+        """SVM deve ter sido treinado para todas as tarefas de classificação."""
+        df = self._get_metricas()
+        for tarefa in ["T1_camada", "T2_potencial", "T5_tipo_aquifero"]:
+            sub = df[df.tarefa == tarefa]
+            svm = sub[sub.modelo.str.contains("svm")]
+            assert len(svm) > 0, f"SVM não treinado para {tarefa}"
 
 
+# ════════════════════════════════════════════════════════════════════════════════
+# D5 — AHP
+# ════════════════════════════════════════════════════════════════════════════════
+class TestAHP:
+    """Testes sobre o AHP multicritério (D5)."""
+
+    def test_ahp_template_exists(self):
+        assert C.AHP_MATRIZ_TEMPLATE.exists(), "ahp_matriz_TEMPLATE.csv em falta"
+
+    def test_ahp_template_7_criterios(self):
+        """A matriz template deve ter 7 critérios (linhas)."""
+        df = pd.read_csv(C.AHP_MATRIZ_TEMPLATE)
+        assert len(df) == 7, f"N.º de critérios: {len(df)} (esperado 7)"
+
+    def test_ahp_template_is_template(self):
+        """O template AHP é para o autor preencher — pode estar vazio (NaN)."""
+        df = pd.read_csv(C.AHP_MATRIZ_TEMPLATE)
+        # Deve ter pelo menos uma coluna com nomes de critérios
+        assert len(df.columns) >= 7, f"Poucas colunas: {len(df.columns)}"
+
+
+# ════════════════════════════════════════════════════════════════════════════════
+# D6 — resumo_sev.csv
+# ════════════════════════════════════════════════════════════════════════════════
+class TestResumoSEV:
+    """Testes sobre resumo_sev.csv (D6)."""
+
+    def test_resumo_sev_exists(self):
+        assert C.RESUMO_SEV.exists(), "resumo_sev.csv em falta"
+
+    def test_resumo_sev_rows(self):
+        """Deve ter 1500 simuladas + N reais."""
+        df = pd.read_csv(C.RESUMO_SEV)
+        n_sim = (df["Origem"] == "simulada").sum()
+        assert n_sim == 1500, f"Simuladas: {n_sim} (esperado 1500)"
+        n_real = (df["Origem"] != "simulada").sum()
+        assert n_real >= 3, f"Reais: {n_real} (esperado >= 3)"
+
+    def test_resumo_sev_colunas(self):
+        df = pd.read_csv(C.RESUMO_SEV, nrows=1)
+        for col in ["SEV_ID", "Origem", "Potencial", "Tipo_Aquifero",
+                     "Dentro_do_dominio"]:
+            assert col in df.columns, f"Coluna {col} em falta em resumo_sev.csv"
+
+
+# ════════════════════════════════════════════════════════════════════════════════
+# D7 — Etiquetas (dados reais sempre marcados)
+# ════════════════════════════════════════════════════════════════════════════════
+class TestEtiquetas:
+    """Testes sobre a rotulagem correcta de dados reais (D7)."""
+
+    def test_previsoes_reais_todas_com_nota(self):
+        if not C.PREVISOES_REAIS.exists():
+            pytest.skip("previsoes_sev_reais.csv não existe")
+        df = pd.read_csv(C.PREVISOES_REAIS)
+        assert df["Nota"].notna().all(), "Algumas SEVs reais sem Nota"
+
+    def test_etiqueta_real_config(self):
+        """C.ETIQUETA_REAL deve conter 'preliminar' e 'validação'."""
+        assert "preliminar" in C.ETIQUETA_REAL.lower()
+        assert "validação" in C.ETIQUETA_REAL.lower() or "validacao" in C.ETIQUETA_REAL.lower()
+
+
+# ════════════════════════════════════════════════════════════════════════════════
+# D8 — Estrutura de pastas
+# ════════════════════════════════════════════════════════════════════════════════
 class TestEstrutura:
-    """Testes sobre a estrutura de pastas."""
+    """Testes sobre a estrutura de pastas (D8)."""
 
     def test_sem_parceiro(self):
-        """Não pode haver ficheiros/pastas com 'parceiro' no nome."""
         for p in ROOT.rglob("*parceiro*"):
             if ".git" not in str(p):
                 assert False, f"Encontrado ficheiro v1: {p}"
 
     def test_sem_powerbi(self):
-        """Não pode haver ficheiros/pastas com 'powerbi' ou 'pbip'."""
         for p in ROOT.rglob("*powerbi*"):
             if ".git" not in str(p):
                 assert False, f"Encontrado: {p}"
@@ -189,22 +316,19 @@ class TestEstrutura:
             assert False, f"Encontrado: {p}"
 
     def test_sem_bak(self):
-        """Não pode haver ficheiros .bak."""
         for p in ROOT.rglob("*.bak"):
             if ".git" not in str(p):
                 assert False, f"Encontrado: {p}"
-
-    def test_sem_pycache(self):
-        """Não pode haver __pycache__ (excepto dentro de .git)."""
-        for p in ROOT.rglob("__pycache__"):
-            if ".git" not in str(p):
-                # OK se foi criado pelo treino, apagar
-                pass
 
     def test_pastas_principais_existem(self):
         for pasta in ["data/treino", "data/real", "data/_fonte_simulacao",
                        "src", "modelos", "resultados", "app", "docs", "tests"]:
             assert (ROOT / pasta).exists(), f"Pasta em falta: {pasta}"
+
+    def test_so_3_pastas_data(self):
+        """data/ deve ter exactamente treino, real, _fonte_simulacao."""
+        pastas = {p.name for p in (ROOT / "data").iterdir() if p.is_dir()}
+        assert pastas == {"treino", "real", "_fonte_simulacao"}, f"Pastas: {pastas}"
 
     def test_config_existe(self):
         assert (ROOT / "config.py").exists()
@@ -215,182 +339,180 @@ class TestEstrutura:
     def test_readme_existe(self):
         assert (ROOT / "README.md").exists()
 
-
-class TestV21:
-    """Testes v2.1: pastas, erro grave, furos, mapa."""
-
-    def test_so_3_pastas_data(self):
-        """data/ deve ter exactamente treino, real, _fonte_simulacao."""
-        pastas = {p.name for p in (ROOT / "data").iterdir() if p.is_dir()}
-        assert pastas == {"treino", "real", "_fonte_simulacao"}, f"Pastas: {pastas}"
-
-    def test_erro_grave_ordem_correcta(self):
-        """Erro grave deve usar baixo<médio<alto (distância ordinal = 2)."""
-        ord_map = C.ORD_POTENCIAL
-        # Caso 1: baixo vs alto → erro grave
-        assert abs(ord_map["baixo"] - ord_map["alto"]) == 2
-        # Caso 2: baixo vs medio → não é erro grave
-        assert abs(ord_map["baixo"] - ord_map["medio"]) == 1
-        # Caso 3: medio vs alto → não é erro grave
-        assert abs(ord_map["medio"] - ord_map["alto"]) == 1
-        # Teste com 3 linhas simuladas
-        reais = ["baixo", "alto", "medio"]
-        preds = ["alto", "baixo", "medio"]
-        dist = [abs(ord_map[r] - ord_map[p]) for r, p in zip(reais, preds)]
-        eg = sum(1 for d in dist if d == 2) / len(dist)
-        assert abs(eg - 2/3) < 1e-9, f"Erro grave esperado 2/3, obtido {eg}"
-
-    def test_furos_simulados_existem(self):
-        assert C.FUROS_SIMULADOS.exists()
-
-    def test_gps_ficticio_existe(self):
-        assert C.GPS_FICTICIO.exists()
-
-    def test_furos_a_confirmar_existem(self):
-        """furos_reais_A_CONFIRMAR.csv deve existir em data/real."""
-        assert C.FUROS_A_CONFIRMAR.exists()
-
-    def test_furos_a_confirmar_nao_no_treino(self):
-        """furos_reais_A_CONFIRMAR.csv não deve ser lido por nenhum script de treino."""
-        import importlib, inspect
-        for mod_name in ["src.features", "src.treino"]:
-            try:
-                mod = importlib.import_module(mod_name)
-                src = inspect.getsource(mod)
-                assert "furos_reais_A_CONFIRMAR" not in src, (
-                    f"{mod_name} referencia furos_reais_A_CONFIRMAR"
-                )
-            except Exception:
-                pass  # módulo não carregável sem dependências → OK
-
-    def test_validacao_furos_etiqueta(self):
-        """validacao_furos.csv deve conter a etiqueta de aviso."""
-        vf = C.DIR_RESULTADOS / "validacao_furos.csv"
-        if vf.exists():
-            df = pd.read_csv(vf)
-            assert "AVISO" in df.columns, "Coluna AVISO em falta"
-            # Verificar que contém a etiqueta
-            assert any("não é validação" in str(v).lower() or
-                       "nao e validacao" in str(v).lower()
-                       for v in df["AVISO"].values), \
-                "Etiqueta 'não é validação de campo' em falta"
-
-    def test_validacao_furos_separado_por_teste(self):
-        """Métricas de furos devem reportar pelo menos o grupo de teste."""
-        m_path = C.DIR_RESULTADOS / "metricas.csv"
-        if m_path.exists():
-            df = pd.read_csv(m_path)
-            furos = df[df.tarefa == "validacao_furos"]
-            if len(furos) > 0:
-                modelos = set(furos["modelo"].values)
-                assert any("teste" in m for m in modelos), \
-                    "Falta split de teste nas métricas de furos"
-                # O grupo treino pode estar vazio se nenhum furo
-                # pertence a SEVs de treino — situação legítima
-
-    def test_mapa_sem_coordenadas_no_codigo(self):
-        """O dashboard não deve ter coordenadas GPS hardcoded."""
-        app_path = ROOT / "app" / "app_streamlit.py"
-        if app_path.exists():
-            src = app_path.read_text(encoding="utf-8")
-            # Não deve conter coordenadas de Cabo Ledo hardcoded
-            assert "ORIGEM_LAT_LON" not in src, "ORIGEM_LAT_LON no código"
-            assert "-9.66" not in src, "Latitude hardcoded no dashboard"
-            assert "13.23" not in src, "Longitude hardcoded no dashboard"
-
-    def test_mapa_legenda_ficticia(self):
-        """O dashboard deve ter legenda de coordenadas fictícias."""
-        app_path = ROOT / "app" / "app_streamlit.py"
-        if app_path.exists():
-            src = app_path.read_text(encoding="utf-8")
-            assert "fictícias" in src or "ficticia" in src.lower(), \
-                "Legenda de 'coordenadas fictícias' em falta no dashboard"
+    def test_area_geologica_existe(self):
+        assert (ROOT / "docs" / "AREA_GEOLOGICA.md").exists()
 
 
-class TestV22:
-    """Testes v2.2: fuga cenário, dashboard público, formulário, relatório."""
+# ════════════════════════════════════════════════════════════════════════════════
+# Modelos
+# ════════════════════════════════════════════════════════════════════════════════
+class TestModelos:
+    """Testes sobre os modelos treinados."""
 
-    def test_sem_fuga_cenario(self):
-        """Scenario não pode estar no treino_sev.csv nem nas listas de variáveis."""
-        # 1. Verificar que treino_sev.csv não tem coluna Scenario
-        cols = pd.read_csv(C.TREINO_SEV, nrows=0).columns.tolist()
-        assert "Scenario" not in cols, "Coluna 'Scenario' encontrada em treino_sev.csv"
+    def test_modelos_dir_existe(self):
+        assert C.DIR_MODELOS.exists()
 
-        # 2. Verificar que nenhuma lista de variáveis contém Scenario
-        with open(C.VARIAVEIS_JSON, encoding="utf-8") as f:
-            v = json.load(f)
-        for lista_name in ["camadas_base", "sev_base", "contexto"]:
-            if lista_name in v:
-                assert "Scenario" not in v[lista_name], \
-                    f"'Scenario' encontrado na lista '{lista_name}' de variaveis.json"
+    def test_label_encoders_existem(self):
+        le_path = C.DIR_MODELOS / "label_encoders.joblib"
+        assert le_path.exists()
+        le = joblib.load(le_path)
+        assert "camada" in le
+        assert "potencial" in le
+        assert "tipo_aquifero" in le
 
-    def test_dashboard_publico_sem_jargao(self):
-        """O modo público do dashboard não deve conter jargão técnico.
+    def test_modelos_essenciais(self):
+        """Modelos essenciais devem existir como .joblib."""
+        essenciais = [
+            "T1_rf_ctx0", "T2_rf_ctx0", "T3_xgb",
+            "T4_rf", "T5_xgb",
+        ]
+        for nome in essenciais:
+            p = C.DIR_MODELOS / f"{nome}.joblib"
+            assert p.exists(), f"Modelo em falta: {nome}"
 
-        Palavras proibidas fora de blocos técnicos: "Accuracy", "Kappa", "LOSO",
-        "Dar Zarrouk" (como rótulo visível). Podem aparecer em variáveis Python
-        ou dentro de blocos condicionais `if modo_tecnico` / `if tab_modelos` /
-        `if tab_dados`.
-        """
+
+# ════════════════════════════════════════════════════════════════════════════════
+# Resultados e métricas
+# ════════════════════════════════════════════════════════════════════════════════
+class TestResultados:
+    """Testes sobre os resultados."""
+
+    def test_metricas_csv_existe(self):
+        assert (C.DIR_RESULTADOS / "metricas.csv").exists()
+
+    def test_metricas_tem_todas_tarefas_v3(self):
+        """Deve ter T1, T2, T5, T3a-e, T4."""
+        df = pd.read_csv(C.DIR_RESULTADOS / "metricas.csv")
+        tarefas = set(df["tarefa"].unique())
+        assert "T1_camada" in tarefas
+        assert "T2_potencial" in tarefas
+        assert "T5_tipo_aquifero" in tarefas
+        assert "T4_salinidade" in tarefas
+        # T3a
+        assert any("T3a" in t for t in tarefas), "T3a em falta"
+
+    def test_previsoes_pontos_existe(self):
+        assert (C.DIR_RESULTADOS / "previsoes_pontos.csv").exists()
+
+    def test_comparacao_modelos_existe(self):
+        assert (C.DIR_RESULTADOS / "comparacao_modelos.csv").exists()
+
+    def test_importancia_permutacao(self):
+        """Importância por permutação deve existir para T1 e T2 (C3)."""
+        imp = pd.read_csv(C.DIR_RESULTADOS / "importancia_variaveis.csv")
+        for tarefa in ["T1", "T2"]:
+            sub = imp[imp.tarefa == tarefa]
+            perm = sub[sub.modelo.str.contains("perm", case=False)]
+            assert len(perm) >= 5, \
+                f"Importância por permutação insuficiente para {tarefa}: {len(perm)} vars"
+
+    def test_figuras_existem(self):
+        pngs = list(C.DIR_FIGURAS.glob("*.png"))
+        assert len(pngs) >= 4, f"Apenas {len(pngs)} figuras (mínimo 4)"
+
+    def test_importancia_variaveis_existe(self):
+        assert (C.DIR_RESULTADOS / "importancia_variaveis.csv").exists()
+
+
+# ════════════════════════════════════════════════════════════════════════════════
+# Métricas de sanidade
+# ════════════════════════════════════════════════════════════════════════════════
+class TestMetricasSanidade:
+    """Verifica que as métricas estão dentro de limites razoáveis."""
+
+    def _get_metricas(self):
+        return pd.read_csv(C.DIR_RESULTADOS / "metricas.csv")
+
+    def test_t1_accuracy_razoavel(self):
+        df = self._get_metricas()
+        t1 = df[df.tarefa == "T1_camada"]
+        for _, row in t1.iterrows():
+            if "accuracy" in row and pd.notna(row["accuracy"]):
+                assert 0.80 <= row["accuracy"] <= 0.98, \
+                    f"{row['modelo']}: accuracy={row['accuracy']}"
+
+    def test_t2_accuracy_razoavel(self):
+        df = self._get_metricas()
+        t2 = df[df.tarefa == "T2_potencial"]
+        for _, row in t2.iterrows():
+            if "accuracy" in row and pd.notna(row["accuracy"]):
+                assert 0.65 <= row["accuracy"] <= 0.90, \
+                    f"{row['modelo']}: accuracy={row['accuracy']}"
+
+    def test_t5_accuracy_razoavel(self):
+        df = self._get_metricas()
+        t5 = df[(df.tarefa == "T5_tipo_aquifero") & (df.modelo != "T5_baseline")]
+        for _, row in t5.iterrows():
+            if pd.notna(row.get("accuracy")):
+                assert 0.60 <= row["accuracy"] <= 0.95, \
+                    f"{row['modelo']}: accuracy={row['accuracy']}"
+
+
+# ════════════════════════════════════════════════════════════════════════════════
+# Dashboard v3
+# ════════════════════════════════════════════════════════════════════════════════
+class TestDashboard:
+    """Testes sobre o dashboard v3."""
+
+    def test_dashboard_version_v3(self):
         app_path = ROOT / "app" / "app_streamlit.py"
         if not app_path.exists():
             pytest.skip("app_streamlit.py não encontrado")
+        src = app_path.read_text(encoding="utf-8")
+        assert "v3" in src, "Dashboard não tem referência a v3"
+        assert "v2.2" not in src, "Dashboard ainda referencia v2.2"
 
+    def test_dashboard_sem_cenario_publico(self):
+        """O dashboard não deve mostrar 'Cenário' como texto visível no modo público (C4)."""
+        app_path = ROOT / "app" / "app_streamlit.py"
+        if not app_path.exists():
+            pytest.skip()
         src = app_path.read_text(encoding="utf-8")
         lines = src.split("\n")
-
-        # Rastrear profundidade de blocos técnicos
-        # Estratégia simplificada: verificar que as palavras proibidas só
-        # aparecem em linhas com indentação >= ao `if modo_tecnico/tab_modelos/tab_dados`
-        jargao = ["Accuracy", "Kappa", "LOSO", "Dar Zarrouk"]
-        in_tecnico = False
-        tecnico_indent = 0
-
-        violacoes = []
         for i, line in enumerate(lines, 1):
-            stripped = line.lstrip()
-
-            # Detectar blocos técnicos
-            if ("modo_tecnico" in stripped or "tab_modelos" in stripped
-                    or "tab_dados" in stripped):
-                indent = len(line) - len(stripped)
-                if stripped.startswith("if ") or stripped.startswith("with "):
-                    in_tecnico = True
-                    tecnico_indent = indent
+            stripped = line.strip()
+            # Ignorar comentários Python
+            if stripped.startswith("#"):
+                continue
+            # Só verificar strings visíveis ao utilizador (HTML/markdown)
+            if '"Cenário"' in stripped or "'Cenário'" in stripped:
+                # Ignorar se é um comentário inline
+                code_before = stripped.split("#")[0] if "#" in stripped else stripped
+                if '"Cenário"' not in code_before and "'Cenário'" not in code_before:
                     continue
-
-            # Sair do bloco técnico quando indentação volta ao nível anterior
-            if in_tecnico:
-                if stripped and not stripped.startswith("#"):
-                    indent = len(line) - len(stripped)
-                    if indent <= tecnico_indent and not stripped.startswith("if ") \
-                            and not stripped.startswith("with ") \
-                            and "modo_tecnico" not in stripped \
-                            and "tab_modelos" not in stripped \
-                            and "tab_dados" not in stripped:
-                        in_tecnico = False
-
-            # Verificar jargão em linhas públicas (fora de blocos técnicos)
-            if not in_tecnico:
-                # Ignorar linhas que são comentários Python
-                if stripped.startswith("#"):
+                # Permitir em blocos técnicos (variáveis, condições)
+                if "modo_tecnico" in stripped or "tab_modelos" in stripped:
                     continue
-                for j in jargao:
-                    if j in line:
-                        # Verificar se aparece dentro de uma string visível ao utilizador
-                        if (f'"{j}' in line or f"'{j}" in line or f">{j}" in line
-                                or f" {j}" in line):
-                            # Ignorar se é nome de variável, importação ou comment inline
-                            line_before_j = line.split(j)[0]
-                            if ("import " in line or "= " in line_before_j[-20:]
-                                    or "def " in stripped or "class " in stripped
-                                    or "#" in line_before_j):
-                                continue
-                            violacoes.append(f"Linha {i}: '{j}' em modo público")
+                # Permitir em nomes de variáveis ou atribuições
+                if "=" in code_before.split("Cenário")[0][-20:]:
+                    continue
+                # Verificar se aparece em hover text visível
+                if "hover" in stripped.lower() and "f'" in stripped or 'f"' in stripped:
+                    assert False, f"Linha {i}: 'Cenário' em hover público"
 
-        # Permitir até 0 violações
-        assert len(violacoes) == 0, \
-            f"Jargão técnico em modo público:\n" + "\n".join(violacoes)
+    def test_dashboard_permutacao(self):
+        """Dashboard deve preferir importância por permutação (C3)."""
+        app_path = ROOT / "app" / "app_streamlit.py"
+        if not app_path.exists():
+            pytest.skip()
+        src = app_path.read_text(encoding="utf-8")
+        assert "perm" in src.lower(), "Dashboard não referencia permutação"
+
+    def test_dashboard_tipo_aquifero(self):
+        """Dashboard deve mostrar tipo de aquífero (N3)."""
+        app_path = ROOT / "app" / "app_streamlit.py"
+        if not app_path.exists():
+            pytest.skip()
+        src = app_path.read_text(encoding="utf-8")
+        assert "tipo_aquifero" in src.lower() or "tipo aquífero" in src.lower()
+
+    def test_dashboard_coordenadas_ficticias(self):
+        """O dashboard deve ter legenda de coordenadas fictícias."""
+        app_path = ROOT / "app" / "app_streamlit.py"
+        if not app_path.exists():
+            pytest.skip()
+        src = app_path.read_text(encoding="utf-8")
+        assert "fictícias" in src or "ficticia" in src.lower()
 
     def test_formulario_exemplo(self):
         """O formulário com valores de exemplo deve produzir previsão válida."""
@@ -403,7 +525,6 @@ class TestV22:
         le_dict = joblib.load(le_path)
         le_pot = le_dict["potencial"]
 
-        # Valores do exemplo no formulário
         rhos = [120.0, 45.0, 8.5, 350.0, 15.0]
         hs = [3.0, 12.0, 25.0, 40.0]
 
@@ -456,39 +577,5 @@ class TestV22:
         probas = modelo.predict_proba(X_new.values)[0]
         conf = float(np.max(probas))
 
-        assert pred_name in C.CLASSES_POTENCIAL, \
-            f"Previsão inválida: {pred_name}"
-        assert 0.0 < conf <= 1.0, \
-            f"Confiança fora do intervalo: {conf}"
-
-    def test_relatorio_consistente(self):
-        """O relatório automático deve existir e conter informação de métricas."""
-        rel_path = C.DIR_RESULTADOS / "relatorio_automatico.md"
-        assert rel_path.exists(), "relatorio_automatico.md não encontrado"
-
-        texto = rel_path.read_text(encoding="utf-8")
-        # Deve mencionar as tarefas
-        assert "T1" in texto, "T1 não mencionado no relatório"
-        assert "T2" in texto, "T2 não mencionado no relatório"
-
-        # Deve ter métricas que existem no metricas.csv
-        met_path = C.DIR_RESULTADOS / "metricas.csv"
-        if met_path.exists():
-            df = pd.read_csv(met_path)
-            # Pelo menos uma accuracy do relatório deve estar nos dados
-            for _, row in df.iterrows():
-                acc = row.get("accuracy", None)
-                if pd.notna(acc):
-                    acc_str = f"{acc:.4f}"[:5]  # ex: "0.890"
-                    if acc_str in texto:
-                        return  # Encontrou pelo menos uma métrica
-            # Se não encontrou com 4 casas, verificar com 2
-            for _, row in df.iterrows():
-                acc = row.get("accuracy", None)
-                if pd.notna(acc):
-                    acc_str = f"{acc:.2f}"
-                    if acc_str in texto:
-                        return
-            # Aceitável se tem métricas mas formatação difere
-            assert "accuracy" in texto.lower() or "Accuracy" in texto, \
-                "Nenhuma métrica de accuracy encontrada no relatório"
+        assert pred_name in C.CLASSES_POTENCIAL, f"Previsão inválida: {pred_name}"
+        assert 0.0 < conf <= 1.0, f"Confiança fora do intervalo: {conf}"

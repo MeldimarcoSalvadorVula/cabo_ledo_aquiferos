@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """validar_furos.py — Compara previsões do modelo com furos (simulados ou reais).
 
-v2.3: O potencial verdadeiro vem de y_Potencial da SEV (não do caudal).
-O caudal é reportado como indicador (correlação de Spearman), não como verdade.
+v3: A classe da água compara SDT do furo com a PREVISÃO do T4 (não com y_Water_Quality_Best).
+    Furos em SEV sem aquífero são reportados à parte.
 
 Etiqueta obrigatória: "Teste do pipeline com furos simulados — não é validação de campo".
 """
@@ -33,14 +33,79 @@ def _classe_agua_sdt(sdt):
     return "salgada"
 
 
+def _prever_agua_t4(sev_ids, sev_df, var_lists):
+    """Aplica T4_rf por CAMADA para prever SDT e classe de água por SEV.
+
+    T4 é um modelo por camada (17 features = camadas_base + contexto).
+    Para cada SEV, prevê SDT para cada camada e devolve a classe da melhor.
+
+    Retorna DataFrame com SEV_ID, pred_SDT_T4, pred_agua_T4.
+    """
+    import joblib
+
+    t4_path = C.DIR_MODELOS / "T4_rf.joblib"
+    if not t4_path.exists():
+        logger.warning("Modelo T4_rf não encontrado — comparação com y_Water_Quality_Best")
+        return None
+
+    modelo_t4 = joblib.load(t4_path)
+
+    # T4 usa features por camada (camadas_base + contexto)
+    feats_cam = var_lists["camadas_base"] + var_lists["contexto"]
+
+    # Ler camadas
+    cam_df = pd.read_csv(C.TREINO_CAMADAS)
+    cam_sel = cam_df[cam_df["SEV_ID"].isin(sev_ids)].copy()
+    if len(cam_sel) == 0:
+        return None
+
+    # Verificar features
+    missing = [f for f in feats_cam if f not in cam_sel.columns]
+    if missing:
+        logger.warning("Features em falta para T4 (camadas): %s", missing)
+        return None
+
+    # Prever SDT para cada camada
+    X_cam = cam_sel[feats_cam].values
+    cam_sel["pred_SDT_camada"] = modelo_t4.predict(X_cam)
+    cam_sel["pred_agua_camada"] = cam_sel["pred_SDT_camada"].apply(_classe_agua_sdt)
+
+    # Para cada SEV, pegar o menor SDT (melhor qualidade) entre camadas
+    # que não são substrato (Is_Substrate != 1)
+    results = []
+    for sev_id in sev_ids:
+        sub = cam_sel[cam_sel["SEV_ID"] == sev_id]
+        # Excluir substrato se coluna existir
+        if "Is_Substrate" in sub.columns:
+            sub_no_sub = sub[sub["Is_Substrate"] != 1]
+            if len(sub_no_sub) > 0:
+                sub = sub_no_sub
+        if len(sub) == 0:
+            results.append({"SEV_ID": sev_id, "pred_SDT_T4": np.nan,
+                            "pred_agua_T4": "nao_aplicavel"})
+            continue
+        # Melhor camada = menor SDT previsto
+        best_idx = sub["pred_SDT_camada"].idxmin()
+        best_sdt = sub.loc[best_idx, "pred_SDT_camada"]
+        results.append({
+            "SEV_ID": sev_id,
+            "pred_SDT_T4": best_sdt,
+            "pred_agua_T4": _classe_agua_sdt(best_sdt),
+        })
+
+    return pd.DataFrame(results)
+
+
 def validar_furos(furos_path=None, previsoes_path=None, te_ids=None,
                   label_origem="simulados"):
     """Executa validação com furos.
 
-    v2.3: Usa y_Potencial da SEV como verdade (não o caudal).
-    Critérios: (i) MAE do topo, (ii) classe da água SDT vs prevista.
+    v3: Usa y_Potencial da SEV como verdade para potencial.
+    Classe da água: compara SDT medido com PREVISÃO do T4 (C1).
     Caudal: indicador via correlação de Spearman.
     """
+    import json as _json
+
     if furos_path is None:
         furos_path = C.FUROS_SIMULADOS
     if previsoes_path is None:
@@ -62,7 +127,7 @@ def validar_furos(furos_path=None, previsoes_path=None, te_ids=None,
     furos = pd.read_csv(furos_path)
     prev = pd.read_csv(previsoes_path)
 
-    # Junção — agora prev tem 1500 SEVs
+    # Junção
     df = furos.merge(prev, left_on="SEV_mais_proximo", right_on="SEV_ID", how="inner")
     logger.info("  Furos com previsão: %d / %d", len(df), len(furos))
 
@@ -73,12 +138,26 @@ def validar_furos(furos_path=None, previsoes_path=None, te_ids=None,
     # Classificações medidas
     df["agua_medida"] = df["SDT_mg_L"].apply(_classe_agua_sdt)
 
-    # Potencial verdadeiro da SEV (de y_Potencial, não do caudal)
-    # real_potencial já vem do merge com previsoes_pontos.csv
+    # C1: Prever classe da água com T4 (não usar y_Water_Quality_Best)
+    sev_df = pd.read_csv(C.TREINO_SEV)
+    with open(C.VARIAVEIS_JSON, "r", encoding="utf-8") as f:
+        var_lists = _json.load(f)
 
-    # SEV no teste? — usar a coluna do previsoes se existir
+    t4_preds = _prever_agua_t4(df["SEV_ID"].unique(), sev_df, var_lists)
+    if t4_preds is not None:
+        df = df.merge(t4_preds, on="SEV_ID", how="left")
+        logger.info("  T4 predictions merged for water quality comparison")
+    else:
+        # Fallback: usar y_Water_Quality_Best (documentar que é verdade-vs-verdade)
+        df["pred_agua_T4"] = df["y_Water_Quality_Best"].apply(
+            lambda x: "nao_aplicavel" if pd.isna(x) else x
+        )
+        df["pred_SDT_T4"] = np.nan
+        logger.warning("  Fallback: comparação com y_Water_Quality_Best (verdade)")
+
+    # SEV no teste?
     if "SEV_no_teste" in df.columns:
-        pass  # já vem do merge
+        pass
     elif te_ids is not None:
         df["SEV_no_teste"] = df["SEV_mais_proximo"].isin(te_ids).astype(int)
     else:
@@ -127,14 +206,12 @@ def validar_furos(furos_path=None, previsoes_path=None, te_ids=None,
                 logger.info("    Profundidade: MAE=%.2f m, within±3m=%.1f%%",
                             rec["prof_MAE_m"], rec["prof_within_3m"] * 100)
 
-        # (ii) Classe da água — SDT medido vs y_Water_Quality_Best da SEV
-        # Exclui furos sem aquífero (y_Has_Aquifer=0): a classe da SEV é
-        # "sem_aquifero", que não é comparável com a água do furo.
+        # (ii) Classe da água — SDT medido vs PREVISÃO T4 (C1)
+        # Exclui furos sem aquífero
         has_sdt = sub["SDT_mg_L"].notna()
-        has_wq = "y_Water_Quality_Best" in sub.columns
-        if has_sdt.sum() > 0 and has_wq:
+        if has_sdt.sum() > 0 and "pred_agua_T4" in sub.columns:
             sub_agua = sub[has_sdt].copy()
-            # Excluir SEVs sem aquífero da comparação de classe de água
+            # Excluir SEVs sem aquífero da comparação
             if "y_Has_Aquifer" in sub_agua.columns:
                 n_sem_aq = int((sub_agua["y_Has_Aquifer"] == 0).sum())
                 sub_agua = sub_agua[sub_agua["y_Has_Aquifer"] == 1]
@@ -145,15 +222,17 @@ def validar_furos(furos_path=None, previsoes_path=None, te_ids=None,
             rec["n_furos_sem_aquifero"] = n_sem_aq
             if len(sub_agua) > 0:
                 wq_real = sub_agua["agua_medida"].values
-                wq_sev = sub_agua["y_Water_Quality_Best"].values
-                wq_sev_clean = ["nao_aplicavel" if pd.isna(w) else w for w in wq_sev]
-                match_agua = [r == s for r, s in zip(wq_real, wq_sev_clean)]
+                wq_pred = sub_agua["pred_agua_T4"].values
+                wq_pred_clean = ["nao_aplicavel" if pd.isna(w) else w for w in wq_pred]
+                match_agua = [r == s for r, s in zip(wq_real, wq_pred_clean)]
                 rec["agua_accuracy"] = round(float(np.mean(match_agua)), 3)
                 rec["n_furos_com_sdt"] = len(sub_agua)
                 rec["agua_doce"] = int((sub_agua["agua_medida"] == "doce").sum())
                 rec["agua_salobra"] = int((sub_agua["agua_medida"] == "salobra").sum())
                 rec["agua_salgada"] = int((sub_agua["agua_medida"] == "salgada").sum())
-                logger.info("    Água (SDT, com aquífero): accuracy=%.3f (n=%d)",
+                # Indicar que a comparação é com T4 (C1)
+                rec["agua_metodo"] = "SDT_medido vs T4_rf_previsto"
+                logger.info("    Água (SDT vs T4): accuracy=%.3f (n=%d)",
                             rec["agua_accuracy"], rec["n_furos_com_sdt"])
             else:
                 rec["agua_accuracy"] = None

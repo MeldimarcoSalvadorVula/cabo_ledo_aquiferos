@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-app_streamlit.py — Dashboard profissional do projecto Cabo Ledo v2.2.
+app_streamlit.py — Dashboard profissional do projecto Cabo Ledo v3.
 
 Modo público: 4 separadores (Resumo, Mapa, Consultar, Como Funciona).
 Modo técnico: adiciona Modelos e Dados.
@@ -30,7 +30,8 @@ import config as C
 C = importlib.reload(C)
 
 from app.textos_pt import (
-    CORES_CAMADA, CORES_POTENCIAL, RODAPE, BANNER_SIMULADO,
+    CORES_CAMADA, CORES_POTENCIAL, CORES_TIPO_AQUIFERO, RODAPE,
+    BANNER_SIMULADO, BANNER_REAL,
     COMO_FUNCIONA_TEXTO, NOMES_CLASSES_PT,
 )
 
@@ -45,6 +46,7 @@ st.set_page_config(
 # ── Constants ───────────────────────────────────────────────────────────────────
 COR = CORES_POTENCIAL
 COR_CAMADA = CORES_CAMADA
+COR_TIPO = CORES_TIPO_AQUIFERO
 ORD = ["baixo", "medio", "alto"]
 SEMAFORO = {"alto": "✔", "medio": "!", "baixo": "✖"}
 SEMAFORO_COR = {"alto": "#16a34a", "medio": "#d97706", "baixo": "#dc2626"}
@@ -262,10 +264,29 @@ def carregar_dados():
     if a_path.exists():
         auditoria = pd.read_csv(a_path)
 
-    return cam, sev, metricas, previsoes, importancias, auditoria
+    # v3: dados reais
+    previsoes_reais = None
+    pr_path = C.PREVISOES_REAIS
+    if pr_path.exists():
+        previsoes_reais = pd.read_csv(pr_path)
+
+    comparacao = None
+    cmp_path = C.COMPARACAO_MODELOS
+    if cmp_path.exists():
+        comparacao = pd.read_csv(cmp_path)
+
+    # GPS das SEVs reais
+    gps_reais = None
+    gps_r_path = C.REAIS_GPS_TEMPLATE
+    if gps_r_path.exists():
+        gps_reais = pd.read_csv(gps_r_path)
+
+    return (cam, sev, metricas, previsoes, importancias, auditoria,
+            previsoes_reais, comparacao, gps_reais)
 
 
-cam, sev, metricas, previsoes, importancias, auditoria = carregar_dados()
+(cam, sev, metricas, previsoes, importancias, auditoria,
+ previsoes_reais, comparacao, gps_reais) = carregar_dados()
 
 
 # ── Load models for prediction ──────────────────────────────────────────────────
@@ -278,7 +299,7 @@ def carregar_modelos():
         le_path = C.DIR_MODELOS / "label_encoders.joblib"
         if le_path.exists():
             le_dict = joblib.load(le_path)
-        for nome in ["T2_rf_ctx0", "T2_rf_ctx1"]:
+        for nome in ["T2_rf_ctx0", "T2_rf_ctx1", "T5_xgb", "T3_xgb", "T4_rf"]:
             p = C.DIR_MODELOS / f"{nome}.joblib"
             if p.exists():
                 modelos_dict[nome] = joblib.load(p)
@@ -298,7 +319,7 @@ with st.sidebar:
             <span class="material-symbols-rounded">water_drop</span>
         </div>
         <div class="sidebar-brand-text">
-            Cabo Ledo<span>Potencial Aquífero &middot; v2.2</span>
+            Cabo Ledo<span>Potencial Aquífero &middot; v3</span>
         </div>
     </div>
     """, unsafe_allow_html=True)
@@ -343,6 +364,16 @@ with st.sidebar:
     </div>
     """, unsafe_allow_html=True)
 
+    # SEVs reais
+    n_reais = len(previsoes_reais) if previsoes_reais is not None else 0
+    if n_reais > 0:
+        st.markdown(f"""
+        <div class="sidebar-stat">
+            <span class="sidebar-stat-label">SEVs reais (campo)</span>
+            <span class="sidebar-stat-value">{n_reais}</span>
+        </div>
+        """, unsafe_allow_html=True)
+
     st.markdown(f"""
     <div class="sidebar-footer">{RODAPE}</div>
     """, unsafe_allow_html=True)
@@ -371,14 +402,24 @@ with tab_resumo:
     sev_aq = sev_f[sev_f["y_Has_Aquifer"] == 1] if "y_Has_Aquifer" in sev_f.columns else pd.DataFrame()
     prof_tipica = sev_aq["y_Depth_To_Aquifer_Top_m"].median() if len(sev_aq) > 0 else 0
 
-    k1, k2, k3 = st.columns(3)
+    k1, k2, k3, k4 = st.columns(4)
     k1.metric("Pontos estudados", f"{len(sev_f):,}")
     k2.metric("Com bom potencial", f"{pct_bom:.0f}%")
-    k3.metric("Profundidade típica da água", f"{prof_tipica:.0f} m")
+    k3.metric("Profundidade típica", f"{prof_tipica:.0f} m")
+    # T5 accuracy
+    if metricas is not None:
+        t5_best = metricas[metricas.tarefa == "T5_tipo_aquifero"]
+        t5_best = t5_best[t5_best.modelo != "T5_baseline"]
+        if len(t5_best):
+            k4.metric("Tipo aquífero (accuracy)", f"{t5_best['accuracy'].max():.0%}")
+        else:
+            k4.metric("SEVs reais", f"{n_reais}")
+    else:
+        k4.metric("SEVs reais", f"{n_reais}")
 
     st.markdown("---")
 
-    # Gráfico único: distribuição do potencial
+    # Gráfico: distribuição do potencial
     section("Distribuição do potencial", "speed")
     dist_pot = sev_f["y_Potencial"].value_counts().reindex(ORD, fill_value=0)
     fig = go.Figure()
@@ -397,11 +438,32 @@ with tab_resumo:
                   yaxis=dict(title="Contagem"))
     st.plotly_chart(fig, width="stretch")
 
-    # Modo técnico: conteúdo extra no resumo
+    # SEVs reais — resumo
+    if previsoes_reais is not None and len(previsoes_reais) > 0:
+        st.markdown("---")
+        section("SEVs reais (inversão preliminar)", "science")
+        st.markdown(f"""
+        <div class="disclaimer">
+            <span class="material-symbols-rounded">warning</span>
+            <span>{BANNER_REAL}</span>
+        </div>
+        """, unsafe_allow_html=True)
+        cols_show = ["SEV_ID", "pred_potencial", "pred_tipo_aquifero",
+                     "confianca_potencial", "pred_qualidade_agua",
+                     "Dentro_do_dominio"]
+        cols_exist = [c for c in cols_show if c in previsoes_reais.columns]
+        st.dataframe(previsoes_reais[cols_exist].rename(columns={
+            "SEV_ID": "SEV", "pred_potencial": "Potencial",
+            "pred_tipo_aquifero": "Tipo Aquífero",
+            "confianca_potencial": "Confiança",
+            "pred_qualidade_agua": "Qualidade Água",
+            "Dentro_do_dominio": "No domínio",
+        }), hide_index=True)
+
+    # Modo técnico: métricas + comparação
     if modo_tecnico and metricas is not None:
         st.markdown("---")
 
-        # KPIs técnicos
         section("Desempenho dos modelos", "analytics", "modo técnico")
         tk1, tk2, tk3, tk4 = st.columns(4)
         t1_best = metricas[metricas.tarefa == "T1_camada"]
@@ -410,15 +472,23 @@ with tab_resumo:
         t2_best = metricas[metricas.tarefa == "T2_potencial"]
         if len(t2_best):
             tk2.metric("T2 Accuracy (melhor)", f"{t2_best['accuracy'].max():.1%}")
-        t3 = metricas[metricas.tarefa == "T3_profundidade"]
-        if len(t3):
-            best_mae = t3["MAE_m"].min()
-            tk3.metric("T3 MAE (melhor)", f"{best_mae:.1f} m")
-        tk4.metric("Camadas", f"{len(cam):,}")
+        t3a = metricas[metricas.tarefa == "T3a_profundidade"]
+        if len(t3a):
+            best_mae = t3a["MAE_m"].min()
+            tk3.metric("T3a MAE (melhor)", f"{best_mae:.1f} m")
+        t5_m = metricas[(metricas.tarefa == "T5_tipo_aquifero") & (metricas.modelo != "T5_baseline")]
+        if len(t5_m):
+            tk4.metric("T5 Accuracy (melhor)", f"{t5_m['accuracy'].max():.1%}")
 
-        # Tabela completa
+        # Tabela completa de métricas
         section("Tabela completa de métricas", "table_chart")
         st.dataframe(metricas.round(4), width="stretch", hide_index=True)
+
+        # Tabela de comparação de modelos
+        if comparacao is not None:
+            st.markdown("---")
+            section("Comparação de modelos", "leaderboard")
+            st.dataframe(comparacao.round(4), width="stretch", hide_index=True)
 
 
 # ════════════════════════════════════════════════════════════════════════════════
@@ -432,13 +502,26 @@ with tab_mapa:
         <span class="material-symbols-rounded">info</span>
         <span><strong>Localização esquemática (coordenadas fictícias).</strong>
         As posições apresentadas são aproximações geradas computacionalmente,
-        não representam medições GPS reais. As SEVs REAL_SEV1..4 têm posição
-        a confirmar pelo orientador.</span>
+        não representam medições GPS reais.</span>
     </div>
     """, unsafe_allow_html=True)
 
+    # Camadas do mapa (N2)
+    col_layer1, col_layer2, col_layer3 = st.columns(3)
+    with col_layer1:
+        mostrar_sim = st.checkbox("SEVs simuladas", value=True)
+    with col_layer2:
+        # Costa / Lagoa opcionais
+        mostrar_costa = False
+        if C.COSTA_GEOJSON.exists():
+            mostrar_costa = st.checkbox("Linha de costa", value=True)
+    with col_layer3:
+        mostrar_lagoa = False
+        if C.LAGOA_GEOJSON.exists():
+            mostrar_lagoa = st.checkbox("Lagoa", value=True)
+
     gps_path = ROOT / "data" / "_fonte_simulacao" / "gps_ficticio.csv"
-    if gps_path.exists():
+    if gps_path.exists() and mostrar_sim:
         gps = pd.read_csv(gps_path)
 
         # Merge com previsões
@@ -460,23 +543,22 @@ with tab_mapa:
         mapa_df = mapa_df.dropna(subset=["Latitude", "Longitude"])
 
         if len(mapa_df) > 0:
-            # Build hover text
+            # Build hover text — sem "Cenário" no modo público (C4)
             def _hover(row):
                 pot = row.get(cor_col, "?")
                 nome_pot = NOMES_POTENCIAL_PT.get(pot, pot)
                 sinal = SEMAFORO.get(pot, "?")
-                parts = [f"{sinal} Potencial {nome_pot}"]
+                parts = [f"{sinal} {nome_pot}"]
                 prof = row.get("y_Depth_To_Aquifer_Top_m", np.nan)
                 if pd.notna(prof) and prof > 0:
-                    parts.append(f"Água a cerca de {prof:.0f} m (±8 m)")
+                    # Profundidade real (simulação) — sem intervalo de incerteza
+                    parts.append(f"Profundidade do aquífero: {prof:.0f} m")
                 qual = row.get("y_Water_Quality_Best", "")
                 if qual and qual not in ("", "sem_aquifero", "nao_aplicavel"):
-                    parts.append(f"Qualidade provável: {NOMES_AGUA_PT.get(qual, qual)}")
+                    parts.append(f"Qualidade: {NOMES_AGUA_PT.get(qual, qual)}")
                 conf = row.get("confianca_potencial", np.nan)
                 if pd.notna(conf):
                     parts.append(f"Confiança: {conf:.0%}")
-                if str(row.get("SEV_ID", "")).startswith("REAL_"):
-                    parts.append("⚠ Posição a confirmar")
                 return "<br>".join(parts)
 
             mapa_df["hover_text"] = mapa_df.apply(_hover, axis=1)
@@ -530,8 +612,60 @@ with tab_mapa:
                 st.plotly_chart(fig, width="stretch")
         else:
             st.warning("Nenhum ponto com coordenadas disponíveis.")
-    else:
+    elif not gps_path.exists():
         st.warning("Ficheiro de coordenadas GPS não encontrado.")
+
+    # SEVs reais — separadas (N2: posição a confirmar)
+    if previsoes_reais is not None and len(previsoes_reais) > 0:
+        st.markdown("---")
+        section("SEVs reais (campo)", "pin_drop")
+
+        # Verificar se há GPS confirmado
+        gps_confirmado = False
+        if gps_reais is not None:
+            conf = gps_reais[gps_reais["Origem_GPS"] != "pendente"]
+            if len(conf) > 0 and conf["Latitude"].notna().any():
+                gps_confirmado = True
+
+        if not gps_confirmado:
+            st.markdown("""
+            <div class="info-box" style="border-color:#fbbf24; background:rgba(251,191,36,0.08);">
+                <span class="material-symbols-rounded" style="color:#d97706;">location_off</span>
+                <span><strong>Posição a confirmar.</strong> As coordenadas GPS das SEVs reais
+                ainda não foram fornecidas. Não é possível mostrá-las no mapa.</span>
+            </div>
+            """, unsafe_allow_html=True)
+
+        # Tabela com previsões reais
+        for _, r in previsoes_reais.iterrows():
+            sev_id = r["SEV_ID"]
+            pot = r.get("pred_potencial", "?")
+            conf = r.get("confianca_potencial", 0)
+            tipo = r.get("pred_tipo_aquifero", "?")
+            agua = r.get("pred_qualidade_agua", "?")
+            dominio = r.get("Dentro_do_dominio", 1)
+            cor_sem = SEMAFORO_COR.get(pot, "#999")
+            sinal = SEMAFORO.get(pot, "?")
+            nome_pot = NOMES_POTENCIAL_PT.get(pot, pot)
+
+            st.markdown(
+                f'<div class="semaforo" style="background:{cor_sem}; padding:10px 16px; font-size:0.9rem;">'
+                f'<span class="semaforo-icon" style="font-size:1.5rem;">{sinal}</span>'
+                f'<span><strong>{sev_id}</strong> · {nome_pot} · '
+                f'Tipo: {NOMES_CLASSES_PT.get(tipo, tipo)} · '
+                f'Água: {NOMES_AGUA_PT.get(agua, agua)} · '
+                f'Confiança: {conf:.0%}</span></div>',
+                unsafe_allow_html=True,
+            )
+            if dominio == 0:
+                st.markdown("""
+                <div class="info-box" style="border-color:#dc2626; background:rgba(220,38,38,0.08);">
+                    <span class="material-symbols-rounded" style="color:#dc2626;">warning</span>
+                    <span><strong>Perfil fora do domínio de treino: resultado pouco fiável.</strong></span>
+                </div>
+                """, unsafe_allow_html=True)
+
+        st.caption(C.ETIQUETA_REAL)
 
 
 # ════════════════════════════════════════════════════════════════════════════════
@@ -541,11 +675,12 @@ with tab_perfil:
     section("Consulta de ponto de sondagem", "search")
 
     modo_consulta = st.radio(
-        "Modo de consulta", ["Consultar SEV existente", "Introduzir novo perfil"],
+        "Modo de consulta",
+        ["Consultar SEV simulada", "Consultar SEV real", "Introduzir novo perfil"],
         horizontal=True, label_visibility="collapsed",
     )
 
-    if modo_consulta == "Consultar SEV existente":
+    if modo_consulta == "Consultar SEV simulada":
         sev_ids = sorted(sev_f["SEV_ID"].unique())
         sev_sel = st.selectbox("Seleccione um ponto:", sev_ids)
 
@@ -565,10 +700,10 @@ with tab_perfil:
             qual = sev_info.get("y_Water_Quality_Best", "?") if has_aquifer else "sem aquífero"
 
             # Semáforo
-            frase_parts = [f"Potencial {nome_pot}"]
+            frase_parts = [f"{nome_pot}"]
             if has_aquifer and prof:
-                frase_parts.append(f"Água a cerca de {prof:.0f} m")
-                frase_parts.append(f"Qualidade provável: {NOMES_AGUA_PT.get(qual, qual)}")
+                frase_parts.append(f"Água a {prof:.0f} m")
+                frase_parts.append(f"Qualidade: {NOMES_AGUA_PT.get(qual, qual)}")
             else:
                 frase_parts.append("Sem aquífero identificado neste ponto")
 
@@ -611,7 +746,7 @@ with tab_perfil:
 
             st.markdown("---")
 
-            # Perfil de camadas
+            # Perfil de camadas + detalhes
             col1, col2 = st.columns([3, 2])
             with col1:
                 section("Perfil geoeléctrico", "layers")
@@ -652,27 +787,194 @@ with tab_perfil:
                 st.plotly_chart(fig, width="stretch")
 
             with col2:
-                section("Detalhes do ponto", "info")
-                dist_costa = sev_info.get("Dist_Costa_m", "?")
-                dist_lagoa = sev_info.get("Dist_Lagoa_m", "?")
-                st.markdown(f"""
-                <div class="detail-row"><span class="detail-label">Zona</span>
-                    <span class="detail-value">{sev_info.get("Zona", "?")}</span></div>
-                <div class="detail-row"><span class="detail-label">Dist. Costa</span>
-                    <span class="detail-value">{dist_costa:.0f} m</span></div>
-                <div class="detail-row"><span class="detail-label">Dist. Lagoa</span>
-                    <span class="detail-value">{dist_lagoa:.0f} m</span></div>
-                """, unsafe_allow_html=True)
+                # ── Detalhes hidrogeológicos ──
+                section("Informação hidrogeológica", "water_drop")
+
+                # Profundidades (N4)
                 if has_aquifer:
-                    best_l = int(sev_info.get("y_Best_Layer_Index", 0))
+                    st.markdown(f"""
+                    <div class="detail-row"><span class="detail-label">Topo do aquífero</span>
+                        <span class="detail-value">{prof:.1f} m</span></div>
+                    """, unsafe_allow_html=True)
+
+                    # Nível freático (T3b)
+                    wt = sev_info.get("y_Depth_Water_Table_m", np.nan)
+                    if pd.notna(wt):
+                        st.markdown(f"""
+                        <div class="detail-row"><span class="detail-label">Nível freático</span>
+                            <span class="detail-value">{wt:.1f} m</span></div>
+                        """, unsafe_allow_html=True)
+
+                    # Base do aquífero
+                    base = sev_info.get("y_Depth_Aquifer_Base_m", np.nan)
+                    if pd.notna(base):
+                        espessura = base - prof
+                        st.markdown(f"""
+                        <div class="detail-row"><span class="detail-label">Base do aquífero</span>
+                            <span class="detail-value">{base:.1f} m</span></div>
+                        <div class="detail-row"><span class="detail-label">Espessura</span>
+                            <span class="detail-value">{espessura:.1f} m</span></div>
+                        """, unsafe_allow_html=True)
+
                     st.markdown(f"""
                     <div class="detail-row"><span class="detail-label">Qualidade água</span>
                         <span class="detail-value">{NOMES_AGUA_PT.get(qual, qual)}</span></div>
-                    <div class="detail-row"><span class="detail-label">Profundidade</span>
-                        <span class="detail-value">{prof:.1f} m</span></div>
+                    """, unsafe_allow_html=True)
+
+                    best_l = int(sev_info.get("y_Best_Layer_Index", 0))
+                    st.markdown(f"""
                     <div class="detail-row"><span class="detail-label">Melhor camada</span>
                         <span class="detail-value">{best_l}</span></div>
                     """, unsafe_allow_html=True)
+
+                    # Tipo de aquífero (N3)
+                    tipo_aq = sev_info.get("y_Aquifer_Type", "")
+                    if tipo_aq and pd.notna(tipo_aq):
+                        desc = C.DESC_TIPO_AQUIFERO_PT.get(tipo_aq, tipo_aq)
+                        st.markdown(f"""
+                        <div class="detail-row"><span class="detail-label">Tipo de aquífero</span>
+                            <span class="detail-value">{NOMES_CLASSES_PT.get(tipo_aq, tipo_aq)}</span></div>
+                        """, unsafe_allow_html=True)
+                        st.caption(desc)
+                else:
+                    st.markdown("""
+                    <div class="info-box">
+                        <span class="material-symbols-rounded">block</span>
+                        <span>Sem aquífero identificado neste ponto de sondagem.</span>
+                    </div>
+                    """, unsafe_allow_html=True)
+
+                # ── Detalhes geológicos ──
+                section("Informação geológica", "terrain")
+                clay_top = sev_info.get("y_Depth_Clay_Top_m", np.nan)
+                sub_top = sev_info.get("y_Depth_Substrate_Top_m", np.nan)
+                dist_costa = sev_info.get("Dist_Costa_m", np.nan)
+                dist_lagoa = sev_info.get("Dist_Lagoa_m", np.nan)
+
+                if pd.notna(clay_top):
+                    st.markdown(f"""
+                    <div class="detail-row"><span class="detail-label">Topo da argila</span>
+                        <span class="detail-value">{clay_top:.1f} m</span></div>
+                    """, unsafe_allow_html=True)
+                if pd.notna(sub_top):
+                    st.markdown(f"""
+                    <div class="detail-row"><span class="detail-label">Topo do substrato</span>
+                        <span class="detail-value">{sub_top:.1f} m</span></div>
+                    """, unsafe_allow_html=True)
+                if pd.notna(dist_costa):
+                    st.markdown(f"""
+                    <div class="detail-row"><span class="detail-label">Dist. Costa</span>
+                        <span class="detail-value">{dist_costa:.0f} m</span></div>
+                    """, unsafe_allow_html=True)
+                if pd.notna(dist_lagoa):
+                    st.markdown(f"""
+                    <div class="detail-row"><span class="detail-label">Dist. Lagoa</span>
+                        <span class="detail-value">{dist_lagoa:.0f} m</span></div>
+                    """, unsafe_allow_html=True)
+
+    elif modo_consulta == "Consultar SEV real":
+        # ── Consultar SEVs reais ──
+        if previsoes_reais is not None and len(previsoes_reais) > 0:
+            sev_ids_reais = sorted(previsoes_reais["SEV_ID"].unique())
+            sev_sel_real = st.selectbox("Seleccione uma SEV real:", sev_ids_reais)
+
+            if sev_sel_real:
+                st.markdown("---")
+                st.markdown(f"""
+                <div class="disclaimer">
+                    <span class="material-symbols-rounded">warning</span>
+                    <span>{BANNER_REAL}</span>
+                </div>
+                """, unsafe_allow_html=True)
+
+                r = previsoes_reais[previsoes_reais["SEV_ID"] == sev_sel_real].iloc[0]
+                pot = r.get("pred_potencial", "?")
+                conf = r.get("confianca_potencial", 0)
+                tipo = r.get("pred_tipo_aquifero", "?")
+                agua = r.get("pred_qualidade_agua", "?")
+                dominio = r.get("Dentro_do_dominio", 1)
+                cor_sem = SEMAFORO_COR.get(pot, "#999")
+                sinal = SEMAFORO.get(pot, "?")
+                nome_pot = NOMES_POTENCIAL_PT.get(pot, pot)
+
+                st.markdown(
+                    f'<div class="semaforo" style="background:{cor_sem};">'
+                    f'<span class="semaforo-icon">{sinal}</span>'
+                    f'<span>{nome_pot} · Confiança: {conf:.0%}</span></div>',
+                    unsafe_allow_html=True,
+                )
+
+                if dominio == 0:
+                    st.markdown("""
+                    <div class="info-box" style="border-color:#dc2626; background:rgba(220,38,38,0.08);">
+                        <span class="material-symbols-rounded" style="color:#dc2626;">warning</span>
+                        <span><strong>Perfil fora do domínio de treino: resultado pouco fiável.</strong></span>
+                    </div>
+                    """, unsafe_allow_html=True)
+
+                if conf < C.LIMIAR_CONFIANCA:
+                    st.markdown("""
+                    <div class="info-box" style="border-color:#fbbf24; background:rgba(251,191,36,0.08);">
+                        <span class="material-symbols-rounded" style="color:#d97706;">warning</span>
+                        <span><strong>Resultado incerto</strong> — confirme com furo ou nova SEV.</span>
+                    </div>
+                    """, unsafe_allow_html=True)
+
+                # Detalhes
+                col_r1, col_r2 = st.columns(2)
+                with col_r1:
+                    section("Tipo de aquífero provável", "water_drop")
+                    tipo_nome = NOMES_CLASSES_PT.get(tipo, tipo)
+                    tipo_desc = C.DESC_TIPO_AQUIFERO_PT.get(tipo, "")
+                    conf_tipo = r.get("confianca_tipo", 0)
+                    st.markdown(f"""
+                    <div class="detail-row"><span class="detail-label">Tipo previsto</span>
+                        <span class="detail-value">{tipo_nome}</span></div>
+                    <div class="detail-row"><span class="detail-label">Confiança</span>
+                        <span class="detail-value">{conf_tipo:.0%}</span></div>
+                    """, unsafe_allow_html=True)
+                    if tipo_desc:
+                        st.caption(tipo_desc)
+                    st.markdown("""
+                    <div class="info-box">
+                        <span class="material-symbols-rounded">info</span>
+                        <span>Definição de trabalho derivada do cenário simulado — a rever por hidrogeólogo.</span>
+                    </div>
+                    """, unsafe_allow_html=True)
+
+                with col_r2:
+                    section("Profundidades estimadas", "straighten")
+                    for col_pred, label in [
+                        ("pred_y_Depth_Water_Table_m", "Nível freático"),
+                        ("pred__espessura_aquifero", "Espessura do aquífero"),
+                        ("pred_y_Depth_Clay_Top_m", "Topo da argila"),
+                        ("pred_y_Depth_Substrate_Top_m", "Topo do substrato"),
+                    ]:
+                        val = r.get(col_pred, np.nan)
+                        if pd.notna(val):
+                            st.markdown(f"""
+                            <div class="detail-row"><span class="detail-label">{label}</span>
+                                <span class="detail-value">{val:.1f} m</span></div>
+                            """, unsafe_allow_html=True)
+
+                    agua_nome = NOMES_AGUA_PT.get(agua, agua)
+                    st.markdown(f"""
+                    <div class="detail-row"><span class="detail-label">Qualidade água (indicativa)</span>
+                        <span class="detail-value">{agua_nome}</span></div>
+                    """, unsafe_allow_html=True)
+
+                # Vizinhos mais próximos
+                vizinhos = r.get("vizinhos_30_cenarios", "")
+                if vizinhos and pd.notna(vizinhos):
+                    st.markdown("---")
+                    section("Vizinhos simulados mais próximos", "hub")
+                    dist = r.get("distancia", np.nan)
+                    limiar = r.get("limiar", np.nan)
+                    if pd.notna(dist) and pd.notna(limiar):
+                        st.markdown(f"Distância ao vizinho: **{dist:.3f}** (limiar P95: {limiar:.3f})")
+                    st.caption(f"Cenários dos 30 vizinhos: {vizinhos}")
+        else:
+            st.info("Nenhuma SEV real disponível. Coloque os dados em `data/real/`.")
 
     else:
         # ── FORMULÁRIO DE NOVO PERFIL ──
@@ -680,7 +982,7 @@ with tab_perfil:
         <div class="info-box">
             <span class="material-symbols-rounded">edit_note</span>
             <span>Introduza os resultados da inversão 1D (5 camadas: resistividade e espessura).
-            O sistema calcula automaticamente as variáveis e aplica o modelo de classificação.
+            O sistema calcula automaticamente as variáveis e aplica os modelos.
             É necessário ter feito a inversão da curva SEV antes (por exemplo com IPI2Win).</span>
         </div>
         """, unsafe_allow_html=True)
@@ -713,7 +1015,6 @@ with tab_perfil:
                     hs.append(h_val)
 
         if st.button("Classificar", type="primary"):
-            # Calcular features a partir das 5 camadas
             try:
                 log10_rhos = [np.log10(r) for r in rhos]
                 bases = []
@@ -764,15 +1065,16 @@ with tab_perfil:
                 feats_ctx0 = var_lists["sev_base"]
                 X_new = pd.DataFrame([feature_values])[feats_ctx0]
 
-                modelo = modelos_ml.get("T2_rf_ctx0")
+                # ── Previsão T2: Potencial ──
+                modelo_t2 = modelos_ml.get("T2_rf_ctx0")
                 le_pot = label_encoders.get("potencial")
 
-                if modelo is None or le_pot is None:
+                if modelo_t2 is None or le_pot is None:
                     st.error("Modelos não disponíveis. Execute `python run_all.py` primeiro.")
                 else:
-                    pred_code = modelo.predict(X_new.values)[0]
+                    pred_code = modelo_t2.predict(X_new.values)[0]
                     pred_name = le_pot.inverse_transform([pred_code])[0]
-                    probas = modelo.predict_proba(X_new.values)[0]
+                    probas = modelo_t2.predict_proba(X_new.values)[0]
                     conf = float(np.max(probas))
 
                     nome_pot = NOMES_POTENCIAL_PT.get(pred_name, pred_name)
@@ -781,14 +1083,13 @@ with tab_perfil:
 
                     st.markdown("---")
 
-                    # Semáforo
+                    # Semáforo do potencial
                     st.markdown(
                         f'<div class="semaforo" style="background:{cor_sem};">'
                         f'<span class="semaforo-icon">{sinal}</span>'
                         f'<span>Potencial {nome_pot} · Confiança: {conf:.0%}</span></div>',
                         unsafe_allow_html=True,
                     )
-
                     st.progress(conf)
 
                     if conf < C.LIMIAR_CONFIANCA:
@@ -798,6 +1099,64 @@ with tab_perfil:
                             <span><strong>Resultado incerto</strong> — confirme com furo de pesquisa ou nova SEV.</span>
                         </div>
                         """, unsafe_allow_html=True)
+
+                    # ── Previsão T5: Tipo de aquífero ──
+                    modelo_t5 = modelos_ml.get("T5_xgb")
+                    le_tipo = label_encoders.get("tipo_aquifero")
+                    if modelo_t5 is not None and le_tipo is not None:
+                        pred_tipo_code = modelo_t5.predict(X_new.values)[0]
+                        pred_tipo = le_tipo.inverse_transform([pred_tipo_code])[0]
+                        probas_tipo = modelo_t5.predict_proba(X_new.values)[0]
+                        conf_tipo = float(np.max(probas_tipo))
+                        tipo_nome = NOMES_CLASSES_PT.get(pred_tipo, pred_tipo)
+                        tipo_desc = C.DESC_TIPO_AQUIFERO_PT.get(pred_tipo, "")
+
+                        st.markdown(f"""
+                        <div class="detail-row"><span class="detail-label">Tipo de aquífero provável</span>
+                            <span class="detail-value">{tipo_nome} ({conf_tipo:.0%})</span></div>
+                        """, unsafe_allow_html=True)
+                        if tipo_desc:
+                            st.caption(tipo_desc)
+
+                    # ── Previsão T3: Profundidade ──
+                    modelo_t3 = modelos_ml.get("T3_xgb")
+                    if modelo_t3 is not None:
+                        pred_prof = float(modelo_t3.predict(X_new.values)[0])
+                        if pred_prof > 0:
+                            # Intervalo proporcional (C2): usar P80 do erro do modelo
+                            # T3a_direto_xgb: MAE=4.19, within_3m=59.8%
+                            # Intervalo honesto: ±MAE ou P80 do erro (~6 m)
+                            margem = 6.0  # P80 do erro absoluto (conservador)
+                            if metricas is not None:
+                                t3a_m = metricas[(metricas.tarefa == "T3a_profundidade") &
+                                                 (metricas.modelo == "T3a_direto_xgb")]
+                                if len(t3a_m) and pd.notna(t3a_m.iloc[0].get("MAE_m")):
+                                    margem = float(t3a_m.iloc[0]["MAE_m"]) * 1.5  # ~P80
+                            st.markdown(f"""
+                            <div class="detail-row"><span class="detail-label">Profundidade estimada do aquífero</span>
+                                <span class="detail-value">{pred_prof:.0f} m (±{margem:.0f} m)</span></div>
+                            """, unsafe_allow_html=True)
+                            st.caption(f"Intervalo aproximado (80 % das previsões). MAE do modelo: "
+                                       f"{metricas[(metricas.tarefa == 'T3a_profundidade') & (metricas.modelo == 'T3a_direto_xgb')]['MAE_m'].iloc[0]:.1f} m"
+                                       if metricas is not None and len(metricas[(metricas.tarefa == 'T3a_profundidade') & (metricas.modelo == 'T3a_direto_xgb')]) > 0
+                                       else "")
+
+                    # ── Previsão T4: Qualidade da água ──
+                    modelo_t4 = modelos_ml.get("T4_rf")
+                    if modelo_t4 is not None:
+                        pred_sdt = float(modelo_t4.predict(X_new.values)[0])
+                        if pred_sdt < C.LIMIAR_SDT_DOCE:
+                            agua_classe = "doce"
+                        elif pred_sdt < C.LIMIAR_SDT_SALOBRA:
+                            agua_classe = "salobra"
+                        else:
+                            agua_classe = "salgada"
+                        st.markdown(f"""
+                        <div class="detail-row"><span class="detail-label">Qualidade água (indicativa)</span>
+                            <span class="detail-value">{NOMES_AGUA_PT.get(agua_classe, agua_classe)}</span></div>
+                        """, unsafe_allow_html=True)
+                        st.caption(f"SDT estimado: {pred_sdt:,.0f} mg/L — resultado indicativo, "
+                                   f"não substitui análise laboratorial.")
 
                     # O que fazer
                     if pred_name == "alto":
@@ -836,6 +1195,7 @@ with tab_sobre:
         - 1 500 pontos de sondagem gerados por simulação
         - Coordenadas aproximadas (sem GPS real)
         - Modelo de inversão 1D simplificado
+        - Estratigrafia simulada regular: 73 % dos aquíferos na camada 3
         - Validação final requer dados de campo
         """)
 
@@ -848,6 +1208,7 @@ with tab_sobre:
         3. Recolher novas SEV com equipamento de campo
         4. Revalidar modelos com dados reais
         5. Incluir informação litológica de furos
+        6. Obter matriz AHP do orientador (pesos definitivos)
         """)
 
     st.markdown("---")
@@ -868,6 +1229,7 @@ if tab_modelos is not None:
         else:
             section("Comparação dos modelos", "leaderboard", "conjunto de teste (20%)")
 
+            # T1 e T2
             col_t1, col_t2 = st.columns(2)
             with col_t1:
                 section("T1 — Classificação de Camadas", "layers", "7 classes")
@@ -899,24 +1261,67 @@ if tab_modelos is not None:
 
             st.markdown("---")
 
-            # T3
-            section("T3 — Profundidade do Aquífero", "straighten", "regressão")
-            t3 = metricas[metricas.tarefa == "T3_profundidade"].copy()
-            if len(t3):
-                k1, k2, k3 = st.columns(3)
-                for i, (_, row) in enumerate(t3.iterrows()):
-                    col = [k1, k2, k3][i % 3]
-                    mae = row.get("MAE_m", "")
-                    val = f"MAE: {mae} m" if pd.notna(mae) else "—"
-                    col.metric(row["modelo"], val)
+            # T5 — Tipo de Aquífero (N3)
+            col_t5, col_t5cm = st.columns(2)
+            with col_t5:
+                section("T5 — Tipo de Aquífero", "water_drop", "6 classes")
+                t5 = metricas[metricas.tarefa == "T5_tipo_aquifero"].copy()
+                if len(t5):
+                    fig = go.Figure()
+                    for mc, label in [("accuracy", "Accuracy"), ("f1_macro", "F1-macro"), ("kappa", "Kappa")]:
+                        if mc in t5.columns:
+                            fig.add_trace(go.Bar(x=t5["modelo"], y=t5[mc], name=label,
+                                                 text=t5[mc].round(3), textposition="outside", textfont_size=10))
+                    plotly_layout(fig, height=380, barmode="group",
+                                  yaxis=dict(range=[0, 1.12]), legend_title="Métrica",
+                                  title=dict(text="T5 — Métricas por modelo", font=dict(size=13)))
+                    st.plotly_chart(fig, width="stretch")
+                    st.caption("Definição de trabalho derivada dos cenários simulados — a rever por hidrogeólogo.")
 
-                fig_path = C.DIR_FIGURAS / "04_profundidade_scatter.png"
-                if fig_path.exists():
-                    st.image(str(fig_path), caption="Profundidade real vs prevista (T3 XGBoost directo)")
+            with col_t5cm:
+                section("Matriz de confusão T5", "grid_on", "XGBoost")
+                cm_path = C.DIR_RESULTADOS / "cm_T5_xgb.csv"
+                if cm_path.exists():
+                    cm_data = pd.read_csv(cm_path, index_col=0)
+                    fig = px.imshow(cm_data.values, text_auto=True,
+                                    x=list(cm_data.columns), y=list(cm_data.index),
+                                    color_continuous_scale=[[0, "#f0f4f8"], [0.5, "#6da9d6"], [1, "#0e4c7a"]],
+                                    labels=dict(x="Previsto", y="Real", color="N.º"))
+                    plotly_layout(fig, height=420, title=dict(text="T5 — Confusão (XGBoost)", font=dict(size=13)))
+                    fig.update_traces(textfont=dict(size=10, color="white"))
+                    st.plotly_chart(fig, width="stretch")
 
             st.markdown("---")
 
-            # Matrizes de confusão
+            # T3a-e — Profundidades (N4)
+            section("T3a-e — Profundidades", "straighten", "regressão")
+            tarefas_prof = [t for t in metricas["tarefa"].unique() if t.startswith("T3")]
+            if tarefas_prof:
+                rows = []
+                for t in sorted(tarefas_prof):
+                    sub = metricas[metricas.tarefa == t]
+                    sub_no_bl = sub[~sub.modelo.str.contains("baseline|media", case=False, na=False)]
+                    if len(sub_no_bl):
+                        best = sub_no_bl.loc[sub_no_bl["MAE_m"].idxmin()]
+                        rows.append({
+                            "Tarefa": t,
+                            "Melhor Modelo": best["modelo"],
+                            "MAE (m)": best.get("MAE_m", np.nan),
+                            "R²": best.get("R2", np.nan),
+                            "% ±3 m": best.get("within_3m", np.nan),
+                            "% ±20%": best.get("within_20pct", np.nan),
+                        })
+                if rows:
+                    df_prof = pd.DataFrame(rows)
+                    st.dataframe(df_prof.round(4), width="stretch", hide_index=True)
+
+                fig_path = C.DIR_FIGURAS / "04_profundidade_scatter.png"
+                if fig_path.exists():
+                    st.image(str(fig_path), caption="Profundidade real vs prevista (T3a XGBoost directo)")
+
+            st.markdown("---")
+
+            # Matrizes de confusão T1 e T2
             section("Matrizes de confusão", "grid_on")
             col_cm1, col_cm2 = st.columns(2)
             with col_cm1:
@@ -945,9 +1350,9 @@ if tab_modelos is not None:
 
             st.markdown("---")
 
-            # Importância
+            # Importância (preferir permutação — C3)
             if importancias is not None and len(importancias):
-                section("Variáveis mais importantes", "insights")
+                section("Variáveis mais importantes", "insights", "importância por permutação")
                 col_i1, col_i2 = st.columns(2)
                 for col_dest, tarefa, titulo in [
                     (col_i1, "T1", "T1 — Classe de Camada (RF)"),
@@ -955,14 +1360,14 @@ if tab_modelos is not None:
                 ]:
                     with col_dest:
                         im_all = importancias[importancias.tarefa == tarefa]
-                        # Preferir importância por permutação, se disponível
+                        # Usar importância por permutação (C3)
                         im_perm = im_all[im_all.modelo.str.contains("perm", case=False, na=False)]
                         if len(im_perm) >= 5:
                             im = im_perm.nlargest(12, "importancia")
                             tipo_imp = "Permutação"
                         else:
                             im = im_all[~im_all.modelo.str.contains("perm", case=False, na=False)].nlargest(12, "importancia")
-                            tipo_imp = "Gini"
+                            tipo_imp = "Gini (permutação indisponível)"
                         if len(im):
                             im = im.sort_values("importancia")
                             fig = go.Figure(go.Bar(
@@ -976,6 +1381,17 @@ if tab_modelos is not None:
                                           title=dict(text=titulo, font=dict(size=13)),
                                           xaxis=dict(title=f"Importância ({tipo_imp})"))
                             st.plotly_chart(fig, width="stretch")
+
+                # Nota sobre estratigrafia (C5)
+                st.markdown("""
+                <div class="info-box">
+                    <span class="material-symbols-rounded">info</span>
+                    <span><strong>Nota sobre a importância:</strong> <code>log10_rho_3</code> e <code>Layer_Index</code>
+                    dominam porque a estratigrafia simulada é regular — 73 % dos aquíferos estão na camada 3
+                    (810 de 1 114 SEVs com aquífero). Numa geologia real, com sequências mais variadas,
+                    o modelo pode depender menos dessas variáveis.</span>
+                </div>
+                """, unsafe_allow_html=True)
 
             # LOSO
             fig_loso = C.DIR_FIGURAS / "06_loso_cenarios.png"
@@ -1003,15 +1419,15 @@ if tab_dados is not None:
         section("Exportação de dados", "database")
 
         k1, k2, k3, k4 = st.columns(4)
-        k1.metric("SEV (total)", len(sev))
+        k1.metric("SEV (simuladas)", len(sev))
         k2.metric("Camadas (total)", len(cam))
         k3.metric("Com aquífero", int(sev["y_Has_Aquifer"].sum()))
-        k4.metric("Zonas", sev["Zona"].nunique() if "Zona" in sev.columns else "—")
+        k4.metric("SEVs reais", n_reais)
 
-        section("Dados por SEV", "table_chart")
+        section("Dados por SEV (simuladas)", "table_chart")
         cols_sev = ["SEV_ID", "Zona", "Dist_Costa_m", "Dist_Lagoa_m",
                     "y_Potencial", "y_Has_Aquifer", "y_Depth_To_Aquifer_Top_m",
-                    "y_Water_Quality_Best"]
+                    "y_Water_Quality_Best", "y_Aquifer_Type"]
         cols_sev_exist = [c for c in cols_sev if c in sev_f.columns]
         st.dataframe(sev_f[cols_sev_exist].round(1), width="stretch",
                       hide_index=True, height=400)
@@ -1030,6 +1446,18 @@ if tab_dados is not None:
                     previsoes.to_csv(index=False).encode("utf-8"),
                     "previsoes_cabo_ledo.csv", "text/csv", width="stretch",
                 )
+
+        # Dados reais
+        if previsoes_reais is not None and len(previsoes_reais) > 0:
+            st.markdown("---")
+            section("Previsões nas SEVs reais", "science")
+            st.caption(C.ETIQUETA_REAL)
+            st.dataframe(previsoes_reais.round(3), width="stretch", hide_index=True)
+            st.download_button(
+                "Descarregar previsões reais (CSV)",
+                previsoes_reais.to_csv(index=False).encode("utf-8"),
+                "previsoes_sev_reais.csv", "text/csv", width="stretch",
+            )
 
         if metricas is not None:
             st.markdown("---")
