@@ -70,6 +70,11 @@
     "y_Has_Aquifer",
     "y_Best_Layer_Index",
     "y_Depth_To_Aquifer_Top_m",
-    "y_Water_Quality_Best"
+    "y_Water_Quality_Best",
+    "y_Aquifer_Type",
+    "y_Depth_Water_Table_m",
+    "y_Depth_Aquifer_Base_m",
+    "y_Depth_Clay_Top_m",
+    "y_Depth_Substrate_Top_m"
   ]
 }

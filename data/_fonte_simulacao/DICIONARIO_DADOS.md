@@ -64,3 +64,15 @@ log10_rho_1..5 · h_1..4 · base_1..4 · S_total_S · T_total_Ohm_m2 · log10_rh
 * **`furos_simulados.csv`** (40 furos, colunas iguais ao `furos_reais_TEMPLATE.csv` mais `Origem = simulado`): 12 em pontos de potencial alto, 12 médio e 16 baixo. Cada furo fica a 20–300 m de uma sondagem simulada e herda a verdade dessa sondagem com **variação lateral** (±12 % na profundidade) e **erro de medição** independente da inversão (SDT ±12 %, caudal sorteado por classe de potencial). Os furos secos têm profundidade total entre 30 e 80 m e topo de aquífero vazio. `Data_Perfuracao` fica em branco de propósito.
 * **Limite.** Como vêm do mesmo simulador que os dados de treino, só servem para testar o pipeline. Não provam desempenho de campo.
 * Regeneração sem tocar nos dados de treino: `python src/gerar_dataset.py extras .` (semente própria, SEED + 1).
+
+## 8. Alvos acrescentados na v3 (em `sev_resumo.csv` e `treino_sev.csv`; são rótulos `y_*`, nunca entram como variáveis)
+| Coluna | Significado |
+|---|---|
+| `y_Aquifer_Type` | livre · semiconfinado · confinado · calcario · salino_costeiro · sem_aquifero. **Definição de trabalho** derivada do cenário simulado (mapa em `parametros_simulacao.json`, chave `tipos_aquifero`); deve ser revista por um hidrogeólogo. O modelo só reproduz esta lógica |
+| `y_Depth_Water_Table_m` | Profundidade geológica/hidrogeológica: topo da zona saturada. Igual ao nível freático em aquíferos livres; **não é** o nível piezométrico dos confinados (o simulador não o modela). Nos dados simulados coincide com o topo do aquífero sempre que há aquífero |
+| `y_Depth_To_Aquifer_Top_m` | (já existia) topo do aquífero |
+| `y_Depth_Aquifer_Base_m` | Base do aquífero (topo + espessura da melhor camada); vazio se não há aquífero |
+| `y_Depth_Clay_Top_m` | Profundidade geológica: topo da 1.ª camada de argila (vazio se não existe) |
+| `y_Depth_Substrate_Top_m` | Profundidade geológica: topo do folhelho gipsífero (substrato); vazio se não existe |
+
+Contagens: tipo de aquífero — livre 735, salino_costeiro 233, calcario 154, semiconfinado 143, confinado 125, sem_aquifero 110. Regeneração: `python src/gerar_dataset.py extras .` (não altera nenhuma variável de entrada).

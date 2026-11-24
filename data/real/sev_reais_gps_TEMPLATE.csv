@@ -1,0 +1,5 @@
+SEV_ID,Latitude,Longitude,Cota_m,Azimute_graus,Sistema_Referencia,Origem_GPS,Observacoes
+SEV01,,,,,,pendente,Pedir ao orientador. Centro do dispositivo; confirmar se e o P01 ou o P02 do relatorio
+SEV02,,,,,,pendente,Centro do dispositivo; confirmar P01/P02 e orientacao (N-S ou E-W)
+SEV04,,,,,,pendente,Centro do dispositivo; confirmar P01/P02 e orientacao (N-S ou E-W)
+SEV3_parcial,,,,,,pendente,Ficheiro SEV3.stg incompleto (so AB/2 600-850 m); faltam os segmentos SEV3.1 e SEV3.2

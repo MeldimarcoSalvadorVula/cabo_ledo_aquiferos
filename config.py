@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""config.py — Configuração central do projecto Cabo Ledo v2.
+"""config.py — Configuração central do projecto Cabo Ledo v3.
 
 Todos os caminhos, sementes, limiares e nomes de classes num único ficheiro.
 """
@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parent
 
 # ── Semente global (reprodutibilidade) ──
 SEED = 42
+SEED_AHP = 44  # semente para AHP (SEED + 2)
 
 # ── Caminhos (relativos à raiz) ──
 DATA_TREINO = ROOT / "data" / "treino"
@@ -21,16 +22,36 @@ DIR_FIGURAS = ROOT / "resultados" / "figuras"
 DIR_APP = ROOT / "app"
 DIR_DOCS = ROOT / "docs"
 
-# ── Ficheiros de dados ──
+# ── Ficheiros de dados (treino / simulação) ──
 TREINO_CAMADAS = DATA_TREINO / "treino_camadas.csv"
 TREINO_SEV = DATA_TREINO / "treino_sev.csv"
 VARIAVEIS_JSON = DATA_TREINO / "variaveis.json"
 AUDITORIA = DATA_FONTE / "sev_auditoria_simulacao.csv"
 GPS_FICTICIO = DATA_FONTE / "gps_ficticio.csv"
 FUROS_SIMULADOS = DATA_FONTE / "furos_simulados.csv"
-REAIS_CAMADAS = DATA_REAL / "sev_reais_reconstituidos.csv"
+PARAMETROS_SIMULACAO = DATA_FONTE / "parametros_simulacao.json"
+SEV_RESUMO = DATA_FONTE / "sev_resumo.csv"
+
+# ── Ficheiros de dados reais ──
 REAIS_CURVAS = DATA_REAL / "sev_reais_curvas.csv"
+REAIS_INVERSAO_PRELIM = DATA_REAL / "sev_reais_inversao_preliminar.csv"
+REAIS_INVERSAO_5CAM = DATA_REAL / "sev_reais_inversao_5camadas.csv"
+REAIS_GPS_TEMPLATE = DATA_REAL / "sev_reais_gps_TEMPLATE.csv"
+FUROS_REAIS_TEMPLATE = DATA_REAL / "furos_reais_TEMPLATE.csv"
 FUROS_A_CONFIRMAR = DATA_REAL / "furos_reais_A_CONFIRMAR.csv"
+
+# ── Camadas geográficas opcionais (N2) ──
+COSTA_GEOJSON = DATA_REAL / "costa.geojson"
+LAGOA_GEOJSON = DATA_REAL / "lagoa.geojson"
+GEOLOGIA_GEOJSON = DATA_REAL / "geologia.geojson"
+
+# ── Previsões sobre SEVs reais ──
+PREVISOES_REAIS = DIR_RESULTADOS / "previsoes_sev_reais.csv"
+RESUMO_SEV = DIR_RESULTADOS / "resumo_sev.csv"
+COMPARACAO_MODELOS = DIR_RESULTADOS / "comparacao_modelos.csv"
+
+# ── AHP multicritério (N8) ──
+AHP_MATRIZ_TEMPLATE = DATA_REAL / "ahp_matriz_TEMPLATE.csv"
 
 # ── Divisão treino/teste ──
 TEST_SIZE = 0.20
@@ -43,6 +64,10 @@ CLASSES_CAMADA = [
 ]
 CLASSES_POTENCIAL = ["baixo", "medio", "alto"]
 CLASSES_AGUA = ["doce", "salobra", "salgada", "nao_aplicavel"]
+CLASSES_TIPO_AQUIFERO = [
+    "livre", "semiconfinado", "confinado",
+    "calcario", "salino_costeiro", "sem_aquifero"
+]
 
 # ── Nomes legíveis (português, para dashboard) ──
 NOMES_CLASSES_PT = {
@@ -56,6 +81,23 @@ NOMES_CLASSES_PT = {
     "baixo": "Baixo",
     "medio": "Médio",
     "alto": "Alto",
+    # Tipos de aquífero (N3)
+    "livre": "Livre",
+    "semiconfinado": "Semiconfinado",
+    "confinado": "Confinado",
+    "calcario": "Calcário",
+    "salino_costeiro": "Salino Costeiro",
+    "sem_aquifero": "Sem Aquífero",
+}
+
+# ── Descrições simples dos tipos de aquífero (dashboard público) ──
+DESC_TIPO_AQUIFERO_PT = {
+    "livre": "Livre: água perto da superfície, ligada ao nível do solo",
+    "semiconfinado": "Semiconfinado: aquífero parcialmente coberto por argila",
+    "confinado": "Confinado: aquífero profundo, entre camadas impermeáveis",
+    "calcario": "Calcário: aquífero em rocha calcária (porosidade secundária)",
+    "salino_costeiro": "Salino costeiro: zona de intrusão salina junto à costa",
+    "sem_aquifero": "Sem aquífero: perfil sem camada produtiva identificada",
 }
 
 # ── Limiares SDT para classe de água (mg/L) ──
@@ -65,10 +107,34 @@ LIMIAR_SDT_SALOBRA = 10000 # 1000 ≤ SDT < 10000 → salobra; ≥ 10000 → sal
 # ── Limiar de confiança ──
 LIMIAR_CONFIANCA = 0.55  # abaixo disto → "incerto"
 
+# ── Verificação de domínio (A5) ──
+DOMINIO_AB2_INTERP = [5, 20, 100, 300]  # AB/2 para interpolação log10(ρa)
+DOMINIO_PERCENTIL_LIMIAR = 95  # percentil da distância LOO para limiar
 
 # ── Ordem ordinal do potencial (para erro grave e kappa ponderado) ──
 ORD_POTENCIAL = {"baixo": 0, "medio": 1, "alto": 2}
 
+# ── Alvos novos v3 ──
+ALVOS_NOVOS_SEV = [
+    "y_Aquifer_Type",
+    "y_Depth_Water_Table_m",
+    "y_Depth_Aquifer_Base_m",
+    "y_Depth_Clay_Top_m",
+    "y_Depth_Substrate_Top_m",
+]
+
+# Tarefas de regressão de profundidade (N4)
+TAREFAS_PROFUNDIDADE = {
+    "T3a": {"alvo": "y_Depth_To_Aquifer_Top_m", "nome": "Topo do aquífero", "filtro": "has_aquifer"},
+    "T3b": {"alvo": "y_Depth_Water_Table_m", "nome": "Nível freático", "filtro": "notna"},
+    "T3c": {"alvo": "_espessura_aquifero", "nome": "Espessura do aquífero", "filtro": "has_aquifer"},
+    "T3d": {"alvo": "y_Depth_Clay_Top_m", "nome": "Topo da argila", "filtro": "notna"},
+    "T3e": {"alvo": "y_Depth_Substrate_Top_m", "nome": "Topo do substrato", "filtro": "notna"},
+}
+
 # ── Modelos a treinar ──
-MODELOS_CLASSIFICACAO = ["rf", "xgb"]  # SVM adicionado opcionalmente
-MODELO_REGRESSAO = ["xgb", "duas_etapas"]
+MODELOS_CLASSIFICACAO = ["rf", "xgb", "svm"]
+MODELOS_REGRESSAO = ["rf", "xgb"]
+
+# ── Etiqueta para dados reais ──
+ETIQUETA_REAL = "Inversão preliminar, sem verdade de campo — NÃO é validação"

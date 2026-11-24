@@ -202,5 +202,99 @@
       900,
       -1000
     ]
+  },
+  "tipos_aquifero": {
+    "aviso": "DEFINICAO DE TRABALHO a rever por hidrogeologo; deriva do cenario simulado (o modelo so reproduz esta logica)",
+    "mapa_cenario_para_tipo": {
+      "lente_agua_doce": "livre",
+      "aquifero_salobro": "livre",
+      "aquifero_superficial": "livre",
+      "sanduiche_doce_argila_salgada": "livre",
+      "argila_superficial": "semiconfinado",
+      "aquifero_confinado_profundo": "confinado",
+      "calcario_aquifero": "calcario",
+      "cunha_salina": "salino_costeiro",
+      "sem_aquifero": "sem_aquifero"
+    }
+  },
+  "profundidades_derivadas": {
+    "nivel_freatico": "topo da zona saturada (1.a camada com agua). Igual ao nivel freatico em aquiferos livres; em confinados NAO e o nivel piezometrico, que o simulador nao modela. Nos dados simulados coincide com o topo do aquifero sempre que ha aquifero",
+    "base_aquifero": "topo + espessura da melhor camada produtiva (vazio se nao ha aquifero)",
+    "topo_argila": "topo da 1.a camada de argila (vazio se nao existe)",
+    "topo_substrato": "topo do folhelho gipsifero (vazio se nao existe)"
+  },
+  "area_estudo": {
+    "nome": "Cabo Ledo",
+    "pais": "Angola",
+    "contexto": "Faixa costeira a sul de Luanda",
+    "nota": "Dados de geologia e formacoes a fornecer pelo autor. Nao inventar nomes de formacoes."
+  },
+  "potencial_camada": {
+    "nota": "Prioris hidraulicos por litologia (ordens de grandeza de livro). A confirmar em Woessner & Poeter (2020).",
+    "K_m_s": {
+      "areia": [
+        1e-06,
+        0.001
+      ],
+      "calcario": [
+        1e-08,
+        0.0001
+      ],
+      "calcario_fracturado": [
+        1e-08,
+        0.001
+      ],
+      "argila": [
+        1e-11,
+        1e-08
+      ],
+      "folhelho": [
+        1e-12,
+        1e-09
+      ]
+    },
+    "porosidade_efectiva": {
+      "areia": [
+        0.15,
+        0.3
+      ],
+      "calcario": [
+        0.02,
+        0.15
+      ],
+      "argila": [
+        0.01,
+        0.05
+      ],
+      "folhelho": [
+        0.01,
+        0.05
+      ]
+    },
+    "pontuacao": {
+      "K": "clip((log10(K) + 9) / 6, 0, 1)",
+      "ne": "clip(ne / 0.25, 0, 1)",
+      "espessura_saturada": "clip(b / 30, 0, 1)",
+      "saturacao": "0 ou 1",
+      "qualidade": "1 (SDT<1000), 0.6 (1000-3000), 0.25 (3000-10000), 0 (>10000)",
+      "litologia": "areia 1, calcario 0.6, argila 0.05, folhelho 0.1",
+      "fracturacao": "so calcario e folhelho; nos outros renormaliza-se"
+    },
+    "limiares_classe": {
+      "baixo": [
+        0,
+        0.4
+      ],
+      "medio": [
+        0.4,
+        0.65
+      ],
+      "alto": [
+        0.65,
+        1.0
+      ]
+    },
+    "semente": 44,
+    "pesos_ahp": "PROVISORIO (iguais, sem matriz do autor)"
   }
 }

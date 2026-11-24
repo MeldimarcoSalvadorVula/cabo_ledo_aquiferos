@@ -1,0 +1,16 @@
+SEV_ID,Origem,Layer_Index,True_Resistivity_Ohm_m,Layer_Top_Depth_m,Layer_Bottom_Depth_m,RMS_ajuste_pct,N_pontos,Nota
+SEV01,real_inversao_dividida_em_5_camadas,1,168.0,0.0,1.0,8.3,39,
+SEV01,real_inversao_dividida_em_5_camadas,2,44.3,1.0,3.2,8.3,39,
+SEV01,real_inversao_dividida_em_5_camadas,3,10.2,3.2,41.1,8.3,39,camada dividida em duas (mesma rho)
+SEV01,real_inversao_dividida_em_5_camadas,4,10.2,41.1,78.9,8.3,39,camada dividida em duas (mesma rho)
+SEV01,real_inversao_dividida_em_5_camadas,5,1.8,78.9,,8.3,39,
+SEV02,real_inversao_dividida_em_5_camadas,1,93.6,0.0,2.3,12.1,36,
+SEV02,real_inversao_dividida_em_5_camadas,2,12.9,2.3,13.9,12.1,36,camada dividida em duas (mesma rho) camada dividida em duas (mesma rho)
+SEV02,real_inversao_dividida_em_5_camadas,3,12.9,13.9,25.6,12.1,36,camada dividida em duas (mesma rho)
+SEV02,real_inversao_dividida_em_5_camadas,4,12.9,25.6,48.9,12.1,36,camada dividida em duas (mesma rho)
+SEV02,real_inversao_dividida_em_5_camadas,5,3.8,48.9,,12.1,36,
+SEV04,real_inversao_dividida_em_5_camadas,1,199.8,0.0,1.8,14.4,42,
+SEV04,real_inversao_dividida_em_5_camadas,2,10.3,1.8,65.0,14.4,42,
+SEV04,real_inversao_dividida_em_5_camadas,3,4.0,65.0,194.2,14.4,42,camada dividida em duas (mesma rho)
+SEV04,real_inversao_dividida_em_5_camadas,4,4.0,194.2,323.4,14.4,42,camada dividida em duas (mesma rho)
+SEV04,real_inversao_dividida_em_5_camadas,5,20.0,323.4,,14.4,42,substrato nao resolvido; limitado a 20 ohm.m (limite inferior compativel com o fim da curva)
