@@ -124,5 +124,243 @@ def principal(pasta_stg, saida, fig=False):
     print(curv.groupby(["SEV_ID", "QC"]).size().unstack(fill_value=0))
     return D, G, res
 
+# ---------------------------------------------------------------------------
+# API para o dashboard: processar um ficheiro de upload em memória
+# ---------------------------------------------------------------------------
+
+def _inversao_para_5camadas(res_sev: dict) -> list:
+    """Converte resultado de inversão para exactamente 5 camadas (mesmo esquema que principal())."""
+    rho, h = list(res_sev["rho"]), list(res_sev["h"])
+    nt = [""] * len(rho)
+    while len(rho) < 5:
+        k = int(np.argmax(h)); h[k] = h[k] / 2; h.insert(k + 1, h[k])
+        rho.insert(k + 1, rho[k]); nt.insert(k + 1, "camada dividida em duas (mesma rho)")
+        nt[k] = (nt[k] + " camada dividida em duas (mesma rho)").strip()
+    if rho[-1] > 2500:
+        rho[-1] = 20.0; nt[-1] = "substrato nao resolvido; limitado a 20 ohm.m"
+    top = np.concatenate([[0], np.cumsum(h)])
+    bot = np.concatenate([np.cumsum(h), [np.nan]])
+    rows = []
+    for i in range(5):
+        rows.append({
+            "Layer_Index": i + 1,
+            "True_Resistivity_Ohm_m": round(float(rho[i]), 1),
+            "Layer_Top_Depth_m": round(float(top[i]), 1),
+            "Layer_Bottom_Depth_m": round(float(bot[i]), 1) if np.isfinite(bot[i]) else np.nan,
+            "RMS_ajuste_pct": res_sev["rms"],
+            "Nota": nt[i],
+        })
+    return rows
+
+
+def _ler_csv_curvas(conteudo_bytes: bytes, sev_id: str) -> pd.DataFrame:
+    """Lê CSV com colunas AB_2_m, MN_2_m, Apparent_Resistivity_Ohm_m."""
+    import io as _io
+    df = pd.read_csv(_io.BytesIO(conteudo_bytes))
+    # Normalizar nomes de colunas (case-insensitive, espaços → underscore)
+    df.columns = [c.strip().replace(" ", "_") for c in df.columns]
+    rename_map = {}
+    for col in df.columns:
+        low = col.lower()
+        if "ab" in low and "2" in low:
+            rename_map[col] = "AB_2_m"
+        elif "mn" in low and "2" in low:
+            rename_map[col] = "MN_2_m"
+        elif "apparent" in low or "rhoa" in low or "resistivity" in low:
+            rename_map[col] = "Apparent_Resistivity_Ohm_m"
+    df = df.rename(columns=rename_map)
+    for c in ("AB_2_m", "MN_2_m", "Apparent_Resistivity_Ohm_m"):
+        if c not in df.columns:
+            raise ValueError(f"Coluna obrigatória não encontrada: {c}. "
+                             "O CSV precisa de AB_2_m, MN_2_m e Apparent_Resistivity_Ohm_m.")
+    df["SEV_ID"] = sev_id
+    df["Origem"] = "real_campo"
+    df["QC"] = "ok"
+    return df[["SEV_ID", "Origem", "AB_2_m", "MN_2_m",
+               "Apparent_Resistivity_Ohm_m", "QC"]].dropna()
+
+
+def _ler_xlsx_modelo(conteudo_bytes: bytes, sev_id: str) -> pd.DataFrame:
+    """Lê Excel no formato do modelo_upload_sevs.xlsx (v1 compatível)."""
+    import io as _io
+    xls = pd.ExcelFile(_io.BytesIO(conteudo_bytes))
+    # Tentar folha 'Curvas' ou a primeira
+    folha = "Curvas" if "Curvas" in xls.sheet_names else xls.sheet_names[0]
+    df = xls.parse(folha)
+    df.columns = [str(c).strip().replace(" ", "_") for c in df.columns]
+    return _ler_csv_curvas(df.to_csv(index=False).encode(), sev_id)
+
+
+def processar_ficheiro_upload(
+    conteudo_bytes: bytes,
+    filename: str,
+    sev_id: str,
+    ns: int = 30,
+) -> dict:
+    """
+    Processa um ficheiro de upload (.stg, .csv ou .xlsx) e devolve curvas,
+    inversão preliminar e inversão em 5 camadas.
+
+    Parâmetros
+    ----------
+    conteudo_bytes : bytes
+        Conteúdo bruto do ficheiro.
+    filename : str
+        Nome original do ficheiro (usado para detectar formato).
+    sev_id : str
+        Identificador da SEV, ex: "REAL_SEV05".
+    ns : int
+        Número de inícios aleatórios para a inversão (padrão: 30).
+
+    Devolve
+    -------
+    dict com chaves:
+        "curvas"    : DataFrame com colunas de campo (AB_2_m, MN_2_m, rhoa, QC…)
+        "inversao"  : DataFrame com as 5 camadas (formato dos modelos)
+        "rms"       : float — erro de ajuste da inversão (%)
+        "n_camadas" : int — número de camadas antes de expandir para 5
+        "n_registos": int — registos usados (após QC)
+        "erro"      : str ou None
+        "avisos"    : list[str]
+    """
+    import io as _io
+    ext = filename.lower().rsplit(".", 1)[-1] if "." in filename else ""
+    avisos = []
+
+    try:
+        # 1. Ler curvas
+        if ext == "stg":
+            import tempfile, os as _os
+            with tempfile.NamedTemporaryFile(suffix=".stg", delete=False) as tmp:
+                tmp.write(conteudo_bytes); tmp_path = tmp.name
+            try:
+                raw = ler_stg(tmp_path)
+            finally:
+                _os.unlink(tmp_path)
+            raw["SEV"] = sev_id
+            raw["Ficheiro"] = filename
+            raw = controlo_qualidade(raw)
+            curvas = pd.DataFrame({
+                "SEV_ID": raw["SEV"],
+                "Origem": "real_campo",
+                "Ficheiro": raw["Ficheiro"],
+                "AB_2_m": raw["AB2"],
+                "MN_2_m": raw["MN2"],
+                "Apparent_Resistivity_Ohm_m": raw["rhoa"],
+                "Resistance_V_I_Ohm": raw["R"],
+                "QC": raw["flag"].map({
+                    "ok": "ok",
+                    "negativa": "excluido_negativa",
+                    "desvio_alto": "excluido_desvio_alto",
+                    "outlier": "excluido_outlier",
+                }),
+            })
+            excluidos = (curvas["QC"] != "ok").sum()
+            if excluidos:
+                avisos.append(f"{excluidos} registos excluídos no QC (R≤0, desvio alto ou outlier).")
+        elif ext == "csv":
+            curvas = _ler_csv_curvas(conteudo_bytes, sev_id)
+        elif ext == "xlsx":
+            curvas = _ler_xlsx_modelo(conteudo_bytes, sev_id)
+        else:
+            return {"curvas": pd.DataFrame(), "inversao": pd.DataFrame(),
+                    "erro": f"Formato não suportado: .{ext}. Use .stg, .csv ou .xlsx.",
+                    "avisos": avisos}
+
+        # 2. Validar número de registos
+        ok = curvas[curvas["QC"] == "ok"]
+        if len(ok) > 500:
+            return {"curvas": curvas, "inversao": pd.DataFrame(),
+                    "erro": f"Demasiados registos após QC ({len(ok)} > 500).", "avisos": avisos}
+        if len(ok) < 5:
+            return {"curvas": curvas, "inversao": pd.DataFrame(),
+                    "erro": f"Registos insuficientes após QC ({len(ok)} < 5; não é possível inverter).",
+                    "avisos": avisos}
+
+        # 3. Inversão 1D
+        G = ok.copy()
+        G["SEV"] = sev_id
+        G = G.rename(columns={
+            "AB_2_m": "AB2", "MN_2_m": "MN2",
+            "Apparent_Resistivity_Ohm_m": "rhoa",
+        })
+        G = G.groupby(["SEV", "AB2", "MN2"]).agg(
+            rhoa=("rhoa", "median"), n=("rhoa", "size")
+        ).reset_index()
+
+        rng = np.random.default_rng(42)
+        L = G["AB2"].values; a = G["MN2"].values; y = np.log(G["rhoa"].values); N = len(y)
+        lv = sorted(np.unique(a)); n_lv = len(lv) - 1
+        idx_lv = np.searchsorted(lv, a)
+        best_bic, best_x, best_n, best_rms = np.inf, None, 3, 100.0
+
+        for n_cam in (3, 4, 5):
+            sols = []
+            for _ in range(ns):
+                p0 = np.concatenate([
+                    rng.uniform(np.log(2), np.log(300), n_cam),
+                    rng.uniform(np.log(1), np.log(150), n_cam - 1),
+                    np.zeros(n_lv),
+                ])
+                lo = np.concatenate([np.full(n_cam, np.log(0.5)), np.full(n_cam - 1, np.log(0.5)), np.full(n_lv, -0.5)])
+                hi = np.concatenate([np.full(n_cam, np.log(3000)), np.full(n_cam - 1, np.log(600)), np.full(n_lv, 0.5)])
+                def _fun(p, full=False, _n=n_cam, _nlv=n_lv, _idx=idx_lv):
+                    rho_v = np.exp(p[:_n]); h_v = np.exp(p[_n:2*_n-1])
+                    sh = np.concatenate([[0], p[2*_n-1:2*_n-1+_nlv]])[_idx]
+                    r = np.log(rhoa_schlumberger(L, a, rho_v, h_v)) + sh - y
+                    return r if full else np.concatenate([r / 0.08, p[2*_n-1:] / 0.12])
+                try:
+                    r = least_squares(_fun, p0, bounds=(lo, hi), loss="soft_l1", f_scale=2.0, max_nfev=300)
+                    rms_v = float(np.sqrt(np.mean(_fun(r.x, True)**2)) * 100)
+                    sols.append((rms_v, r.x))
+                except Exception:
+                    continue
+            if not sols:
+                continue
+            sols.sort(key=lambda t: t[0])
+            rms_best, x_best = sols[0]
+            bic = N * np.log((rms_best / 100)**2) + (2 * n_cam - 1) * np.log(N)
+            if bic < best_bic:
+                best_bic, best_x, best_n, best_rms = bic, x_best, n_cam, rms_best
+
+        if best_x is None:
+            return {"curvas": curvas, "inversao": pd.DataFrame(),
+                    "erro": "Inversão não convergiu. Verifica os dados de campo.",
+                    "avisos": avisos}
+
+        rho_inv = np.exp(best_x[:best_n])
+        h_inv = np.exp(best_x[best_n:2*best_n-1])
+        res_dict = {"rho": rho_inv, "h": h_inv, "rms": round(best_rms, 1), "N": N}
+
+        # 4. Converter para 5 camadas
+        rows5 = _inversao_para_5camadas(res_dict)
+        inv5 = pd.DataFrame(rows5)
+        inv5.insert(0, "SEV_ID", sev_id)
+        inv5.insert(1, "Origem", "real_inversao_dividida_em_5_camadas")
+
+        avisos.append(
+            "⚠️ SEV carregada com inversão preliminar, sem verdade de campo. "
+            "Aumenta a base de dados e permite prever, mas **não retreina os modelos** "
+            "(sem rótulos de furos não há aprendizagem supervisionada). "
+            "Retreino apenas com `python run_all.py --retreinar`."
+        )
+
+        return {
+            "curvas": curvas,
+            "inversao": inv5,
+            "rms": best_rms,
+            "n_camadas": best_n,
+            "n_registos": len(ok),
+            "erro": None,
+            "avisos": avisos,
+        }
+
+    except Exception as exc:
+        return {
+            "curvas": pd.DataFrame(), "inversao": pd.DataFrame(),
+            "erro": str(exc), "avisos": avisos,
+        }
+
+
 if __name__ == "__main__":
     principal(sys.argv[1], sys.argv[2], "--fig" in sys.argv)

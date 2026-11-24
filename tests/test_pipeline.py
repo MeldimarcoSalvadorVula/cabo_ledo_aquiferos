@@ -309,11 +309,13 @@ class TestEstrutura:
                 assert False, f"Encontrado ficheiro v1: {p}"
 
     def test_sem_powerbi(self):
-        for p in ROOT.rglob("*powerbi*"):
+        """v3.2: gerador exportar_powerbi.py permitido, mas sem binários .pbix ou pastas .pbip pré-geradas."""
+        for p in ROOT.rglob("*.pbix"):
             if ".git" not in str(p):
-                assert False, f"Encontrado: {p}"
+                assert False, f"Encontrado ficheiro binário pbix: {p}"
         for p in ROOT.rglob("*.pbip"):
-            assert False, f"Encontrado: {p}"
+            if ".git" not in str(p):
+                assert False, f"Encontrado ficheiro estático pbip: {p}"
 
     def test_sem_bak(self):
         for p in ROOT.rglob("*.bak"):

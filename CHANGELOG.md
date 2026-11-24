@@ -1,5 +1,54 @@
 # CHANGELOG — Cabo Ledo Aquíferos
 
+## v3.2 (2026-11-24) — Dashboard alojado em servidor
+
+### Bloco 1: Armazenamento atómico e configuração de servidor
+- **`src/armazenamento.py`** (novo): `ArmazenamentoDisco` com escrita atómica (temp + rename),
+  bloqueio `filelock` com fallback gracioso, deduplicação por SHA-256, `guardar_sev_nova()`,
+  `actualizar_gps()`, `exportar_zip()`, `importar_zip()`, fábrica `obter_armazenamento()`.
+- **`.streamlit/config.toml`**: `maxUploadSize = 5`, `fastReruns = true`.
+- **`requirements.txt`**: versões fixas, Python 3.12, `filelock==3.15.4`.
+- **`README.md`**: instruções de alojamento (Streamlit Cloud, Render, Railway), variáveis de
+  ambiente, `secrets.toml`, estrutura do projecto, tabelas de tarefas ML e níveis de acesso.
+
+### Bloco 2: Exportador Power BI e design herdado
+- **`src/exportar_powerbi.py`** (novo): `gerar_zip_pbip()` gera ficheiro `.pbip` inteiramente
+  em memória (`BytesIO`) com 4 páginas de relatório (Visão Geral, Perfis e Locais, Profundidade,
+  Modelos v3), tabelas `Resumo_SEV`, `Camadas`, `Modelos`, `AVISO`, `Curvas`, `Validacao_furos`,
+  medidas DAX, modelo semântico TMDL, caminhos relativos via `PastaDados`, `LEIA-ME.txt`.
+  **Sem** `os.startfile`, `subprocess`, `webbrowser` — descarregamento via `st.download_button`.
+- **`docs/DESIGN_HERDADO_DA_V1.md`** (novo): registo de o que foi aproveitado, reescrito e
+  porquê (CSS, cores, separadores, mapa, estrutura Power BI, formato de upload).
+
+### Bloco 3: Dashboard v3.2 completo
+- **`app/app_streamlit.py`** (reescrito ~700 linhas): 6 separadores (Visão Geral · Modelos ·
+  Perfis · Profundidade · Dados · Sobre); barra lateral (Upload, Filtros, Exportar, Admin);
+  autenticação via `st.secrets`/`ADMIN_PASSWORD`; mapa Leaflet em HTML inline; filtros
+  persistentes por `st.session_state`; SEVs reais sem GPS → painel "sem coordenadas"; legenda
+  "COORDENADAS FICTÍCIAS"; "Verdade da simulação" só no modo técnico e só para simuladas;
+  aviso obrigatório de inversão preliminar no upload; exportação Power BI via `st.download_button`.
+
+### Bloco 4: Funções de suporte e testes
+- **`src/ler_sev_reais.py`**: adicionado `processar_ficheiro_upload()` — processa `.stg`,
+  `.csv` e `.xlsx` em memória, faz QC, inversão 1D (30 inícios, BIC), converte para 5 camadas,
+  devolve `{"curvas", "inversao", "rms", "n_camadas", "n_registos", "erro", "avisos"}`.
+- **`src/previsao.py`**: adicionado `prever_sev_formulario()` — faz previsões de potencial e
+  profundidade a partir do DataFrame de inversão em 5 camadas; inclui aviso de domínio.
+- **`data/real/modelo_upload_sevs_v3.xlsx`** (novo): modelo Excel para upload com folhas
+  "Curvas" e "Notas", compatível com v1.
+- **`scripts/criar_modelo_xlsx.py`** (novo): script para regenerar o modelo Excel.
+- **`tests/test_v32.py`** (novo): 32 testes cobrindo `ArmazenamentoDisco`, `gerar_zip_pbip`,
+  `processar_ficheiro_upload`, e invariantes estáticos do dashboard (sem auto-open, sem "Cenário"
+  público, limites de upload, autenticação).
+
+### Não portado da v1 (por design)
+- Abertura automática do Power BI (`os.startfile`) — incompatível com servidor.
+- Limite de 200 MB de upload → substituído por 5 MB.
+- Rótulo "posição provisória" → substituído por "COORDENADAS FICTÍCIAS".
+- Texto da página Sobre da v1 (falava em "200 SEV de cenários genéricos") → reescrito para v2.
+
+---
+
 ## v3.0 (2026-11-24) — Dados reais, novos modelos, AHP
 
 ### A1: Dados reais de campo
