@@ -242,9 +242,9 @@ if not pontos.empty and "SEV_ID" in pontos.columns and "confianca_potencial" in 
 if "Confianca" not in resumo.columns and "confianca_potencial" in resumo.columns:
     resumo["Confianca"] = resumo["confianca_potencial"]
 
-# ── Mapa HTML (idêntico ao v1, adaptado para v3.2) ───────────────────────────
+# ── Mapa HTML — v3.4: fronteira área de estudo + filtro por classe ────────────
 def _gerar_mapa_html(df: pd.DataFrame, seleccionado: str | None = None) -> str:
-    """Gera o mapa Leaflet inline, fiel ao backup v1."""
+    """Gera o mapa Leaflet inline com fronteira da área e filtros de classe."""
     df_map = df.dropna(subset=["Latitude", "Longitude"]).copy()
     if df_map.empty:
         return "<p style='padding:20px;color:#64748b'>Sem coordenadas disponíveis para as SEVs seleccionadas.</p>"
@@ -273,7 +273,8 @@ def _gerar_mapa_html(df: pd.DataFrame, seleccionado: str | None = None) -> str:
 
     data_json = json.dumps({"sev": sev_list}, ensure_ascii=False)
 
-    return r"""<!doctype html><html lang="pt"><head><meta charset="utf-8">
+    return (
+        r"""<!doctype html><html lang="pt"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
@@ -286,6 +287,19 @@ body{font-family:'Inter',-apple-system,sans-serif;-webkit-font-smoothing:antiali
 #hdr .title{font-weight:600;font-size:14px;letter-spacing:-0.01em}
 #hdr .badge{background:rgba(245,183,61,0.15);color:#f5b73d;padding:3px 10px;border-radius:4px;
   font-size:11px;font-weight:600;letter-spacing:0.03em}
+#filter-bar{position:absolute;z-index:999;top:50px;left:50%;transform:translateX(-50%);
+  display:flex;gap:6px;background:rgba(13,33,55,0.88);padding:7px 14px;border-radius:6px;
+  border:1px solid rgba(255,255,255,0.15);backdrop-filter:blur(6px);white-space:nowrap}
+#filter-bar span{color:#94a3b8;font-size:11px;line-height:2.2;margin-right:4px;font-family:'Inter',sans-serif}
+.fbtn{background:transparent;border:1.5px solid rgba(255,255,255,0.3);color:#cbd5e1;
+  padding:4px 13px;border-radius:4px;font-size:11.5px;font-weight:600;cursor:pointer;
+  font-family:'Inter',sans-serif;letter-spacing:0.02em;transition:all 0.15s;line-height:1.5}
+.fbtn:hover{background:rgba(255,255,255,0.1)}
+.fbtn.a-all{border-color:#60a5fa;color:#60a5fa;background:rgba(96,165,250,0.12)}
+.fbtn.a-alto{border-color:#1a8a5c;color:#1a8a5c;background:rgba(26,138,92,0.15)}
+.fbtn.a-medio{border-color:#d4a017;color:#d4a017;background:rgba(212,160,23,0.15)}
+.fbtn.a-baixo{border-color:#c0392b;color:#c0392b;background:rgba(192,57,43,0.15)}
+.fbtn.a-real{border-color:#818cf8;color:#818cf8;background:rgba(129,140,248,0.12)}
 .loc-tag{background:rgba(13,33,55,0.9);color:#f8fafc;border:1px solid rgba(255,255,255,0.25);
   border-radius:5px;padding:3px 8px;font-size:11px;font-weight:600;
   box-shadow:0 2px 8px rgba(0,0,0,0.3);letter-spacing:0.01em}
@@ -315,71 +329,88 @@ body{font-family:'Inter',-apple-system,sans-serif;-webkit-font-smoothing:antiali
   font-size:10px !important;background:rgba(255,255,255,0.8) !important;border-radius:2px !important}
 </style></head><body>
 <div id="hdr">
-  <span class="title">Cabo Ledo &mdash; Potencial aquífero previsto (Random Forest)</span>
-  <span class="badge">DADOS SIMULADOS &middot; COORDENADAS FICTÍCIAS</span>
+  <span class="title">Cabo Ledo &mdash; Potencial aquifero previsto (Random Forest)</span>
+  <span class="badge">DADOS SIMULADOS &middot; COORDENADAS FICTICIAS</span>
+</div>
+<div id="filter-bar">
+  <span>Filtrar:</span>
+  <button class="fbtn a-all"  id="fa" onclick="filtrar('all')">Todas</button>
+  <button class="fbtn"        id="fA" onclick="filtrar('alto')">Alto</button>
+  <button class="fbtn"        id="fM" onclick="filtrar('medio')">Medio</button>
+  <button class="fbtn"        id="fB" onclick="filtrar('baixo')">Baixo</button>
+  <button class="fbtn"        id="fR" onclick="filtrar('real')">Campo</button>
 </div>
 <div id="map"></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 const D=__DATA__;
 const COL={baixo:'#c0392b',medio:'#d4a017',alto:'#1a8a5c'};
-const NM={baixo:'Baixo',medio:'Médio',alto:'Alto'};
-const SAT=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Imagem © Esri'});
-const OSM=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'});
+const NM={baixo:'Baixo',medio:'Medio',alto:'Alto'};
+const SAT=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Imagem (c) Esri'});
+const OSM=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'(c) OpenStreetMap'});
 const map=L.map('map',{layers:[SAT],zoomControl:false});
 L.control.zoom({position:'topright'}).addTo(map);
-const mkMarker=s=>{
-  const isReal=s.real;
-  const isSel=s.sel;
-  const r=isReal?8:isSel?9:6;
-  const w=isReal?2.5:isSel?3:1.5;
-  const col=isReal?'#1a6fb4':COL[s.prev]||'#64748b';
-  const fillCol=isReal?'#60a5fa':COL[s.prev]||'#64748b';
-  const m=L.circleMarker([s.lat,s.lon],{
-    radius:r,weight:w,color:'rgba(255,255,255,0.9)',
-    fillColor:fillCol,fillOpacity:isReal?1:0.88,
-    className:isSel?'sev-sel':''
-  });
-  const pot=NM[s.prev]||s.prev;
-  const potColor=COL[s.prev]||'#64748b';
-  const badge=isReal?
-    '<span style="background:#dbeafe;color:#1e40af;padding:2px 7px;border-radius:3px;font-size:10px;font-weight:600">CAMPO</span>':
+// Fronteira da area de estudo — Cabo Ledo, Angola (~9.1 S 13.5 E)
+const BOUND=[[[-9.070,13.465],[-9.070,13.540],[-9.095,13.555],[-9.115,13.550],
+  [-9.140,13.540],[-9.155,13.520],[-9.150,13.490],[-9.130,13.465],
+  [-9.105,13.455],[-9.085,13.455],[-9.070,13.465]]];
+L.polygon(BOUND,{color:'#f5b73d',weight:2.5,opacity:0.9,fillColor:'rgba(245,183,61,0.06)',
+  fillOpacity:1,dashArray:'6 4'}).addTo(map)
+  .bindTooltip('Area de estudo — Cabo Ledo',{permanent:false,direction:'top',className:'loc-tag'});
+const markers=[];
+const mg=L.layerGroup().addTo(map);
+const mk=s=>{
+  const isR=s.real,isSel=s.sel;
+  const r=isR?8:isSel?9:6,w=isR?2.5:isSel?3:1.5;
+  const fc=isR?'#60a5fa':COL[s.prev]||'#64748b';
+  const m=L.circleMarker([s.lat,s.lon],{radius:r,weight:w,color:'rgba(255,255,255,0.9)',
+    fillColor:fc,fillOpacity:isR?1:0.88});
+  const pot=NM[s.prev]||s.prev,pc=COL[s.prev]||'#64748b';
+  const bg=isR?'<span style="background:#dbeafe;color:#1e40af;padding:2px 7px;border-radius:3px;font-size:10px;font-weight:600">CAMPO</span>':
     '<span style="background:#f1f5f9;color:#475569;padding:2px 7px;border-radius:3px;font-size:10px;font-weight:600">SIMULADA</span>';
-  m.bindPopup(`
-    <div class="sev-id">${s.id} ${badge}</div>
-    <div class="sev-local">${s.orig}</div>
-    <div style="margin-top:6px;border-top:1px solid #e2e8f0;padding-top:6px">
-      <div class="sev-row"><span class="sev-label">Potencial</span>
-        <span class="sev-val" style="color:${potColor}">${pot} (${(s.conf*100).toFixed(0)}%)</span></div>
-      <div class="sev-row"><span class="sev-label">Aquífero</span>
-        <span class="sev-val">${s.aquif}</span></div>
-      <div class="sev-row"><span class="sev-label">Qualidade água</span>
-        <span class="sev-val">${s.agua}</span></div>
-    </div>`);
-  return m;
+  m.bindPopup('<div class="sev-id">'+s.id+' '+bg+'</div>'+
+    '<div class="sev-local">'+s.orig+'</div>'+
+    '<div style="margin-top:6px;border-top:1px solid #e2e8f0;padding-top:6px">'+
+      '<div class="sev-row"><span class="sev-label">Potencial</span>'+
+        '<span class="sev-val" style="color:'+pc+'">'+pot+' ('+(s.conf*100).toFixed(0)+'%)</span></div>'+
+      '<div class="sev-row"><span class="sev-label">Aquifero</span><span class="sev-val">'+s.aquif+'</span></div>'+
+      '<div class="sev-row"><span class="sev-label">Qualidade agua</span><span class="sev-val">'+s.agua+'</span></div>'+
+    '</div>');
+  m._d=s; return m;
 };
-const allMarkers=L.layerGroup(D.sev.map(mkMarker)).addTo(map);
-// layer bounds
-if(D.sev.length){
-  const lats=D.sev.map(s=>s.lat),lons=D.sev.map(s=>s.lon);
-  const bounds=[[Math.min(...lats)-0.05,Math.min(...lons)-0.05],[Math.max(...lats)+0.05,Math.max(...lons)+0.05]];
-  map.fitBounds(bounds);
+D.sev.forEach(s=>{const m=mk(s);markers.push(m);mg.addLayer(m);});
+const BTNS={all:'fa',alto:'fA',medio:'fM',baixo:'fB',real:'fR'};
+const CLS={all:'a-all',alto:'a-alto',medio:'a-medio',baixo:'a-baixo',real:'a-real'};
+function filtrar(cls){
+  Object.entries(BTNS).forEach(([k,id])=>{
+    const b=document.getElementById(id);
+    if(b) b.className='fbtn'+(k===cls?' '+CLS[k]:'');
+  });
+  mg.clearLayers();
+  markers.forEach(m=>{
+    const s=m._d;
+    if(cls==='all'||(cls==='real'&&s.real)||(s.prev===cls)) mg.addLayer(m);
+  });
 }
-L.control.layers({'Satélite':SAT,'Mapa de ruas':OSM},{},
-  {collapsed:false,position:'topright'}).addTo(map);
+if(D.sev.length){
+  const lt=D.sev.map(s=>s.lat),ln=D.sev.map(s=>s.lon);
+  map.fitBounds([[Math.min(...lt)-0.05,Math.min(...ln)-0.05],[Math.max(...lt)+0.05,Math.max(...ln)+0.05]]);
+}
+L.control.layers({'Satelite':SAT,'Mapa de ruas':OSM},{},{collapsed:false,position:'topright'}).addTo(map);
 L.control.scale({imperial:false,position:'bottomleft'}).addTo(map);
 const lg=L.control({position:'bottomright'});
 lg.onAdd=()=>{
   const d=L.DomUtil.create('div','legend');
-  d.innerHTML='<b>Potencial aquífero</b>'
-    +Object.keys(COL).map(k=>`<div><i style="background:${COL[k]}"></i>${NM[k]}</div>`).join('')
-    +'<div style="margin-top:6px;border-top:1px solid #e2e8f0;padding-top:5px">'
-    +'<i style="background:#60a5fa"></i>Campo (real)</div>'
-    +'<div class="note">SEVs simuladas: coordenadas fictícias<br>SEVs reais: GPS pendente</div>';
+  d.innerHTML='<b>Potencial aquifero</b>'+
+    ['alto','medio','baixo'].map(k=>'<div><i style="background:'+COL[k]+'"></i>'+NM[k]+'</div>').join('')+
+    '<div style="margin-top:5px;border-top:1px solid #e2e8f0;padding-top:4px"><i style="background:#60a5fa"></i>Campo (real)</div>'+
+    '<div style="margin-top:5px;border-top:2px dashed #f5b73d;padding-top:4px;color:#78640a;font-size:10.5px">-- Area de estudo</div>'+
+    '<div class="note">SEVs simuladas: coordenadas ficticias</div>';
   return d;
 };
 lg.addTo(map);
-</script></body></html>""".replace("__DATA__", data_json)
+</script></body></html>"""
+    ).replace("__DATA__", data_json)
 
 
 # ── Sidebar ───────────────────────────────────────────────────────────────────
@@ -404,7 +435,7 @@ with st.sidebar:
     )
     modelo_path = ROOT / "data" / "real" / "modelo_upload_sevs_v3.xlsx"
     if modelo_path.exists():
-        st.download_button("⬇ Modelo Excel v3", modelo_path.read_bytes(),
+        st.download_button("Descarregar modelo Excel v3", modelo_path.read_bytes(),
                            "modelo_upload_sevs_v3.xlsx",
                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                            use_container_width=True)
@@ -431,7 +462,7 @@ with st.sidebar:
         # Confiança
         conf_min = st.slider("Confiança mínima", 0, 100, 0, 5,
                              format="%d%%", key="f_conf")
-        st.button("✕ Limpar filtros", use_container_width=True,
+        st.button("Limpar filtros", use_container_width=True,
                   on_click=lambda: [
                       st.session_state.update({
                           "f_origem": "Todas", "f_sevs": [], "f_pot": "Todos", "f_conf": 0
@@ -531,15 +562,15 @@ if not metricas.empty:
     if not _t2.empty:
         melhor_T2 = _t2.loc[_t2["f1_macro"].idxmax(), "modelo"].replace("T2_", "").replace("_ctx0", "").upper()
 
-# ── Tabs (7, como v1) ─────────────────────────────────────────────────────────
+# ── Tabs (7) — rótulos sem emoji (profissional) ───────────────────────────────
 aba1, aba2, aba3, aba4, aba5, aba6, aba7 = st.tabs([
-    "🌍 Visão Geral",
-    "📊 Modelos",
-    "🔬 Análise",
-    "📐 Perfis",
-    "📏 Profundidade",
-    "🗄️ Dados",
-    "ℹ️ Sobre",
+    "Visão Geral",
+    "Modelos",
+    "Análise",
+    "Perfis",
+    "Profundidade",
+    "Dados",
+    "Sobre",
 ])
 
 
@@ -628,86 +659,110 @@ with aba1:
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# TAB 2 — Modelos (idêntico ao v1, expandido)
+# TAB 2 — Modelos: Classificação + Regressão
 # ═══════════════════════════════════════════════════════════════════════════════
 with aba2:
     nomes_pt = {
         "accuracy": "Exactidão", "f1_macro": "F1 (macro)",
         "kappa": "Kappa de Cohen", "precisao_macro": "Precisão (macro)",
         "recall_macro": "Recall (macro)", "mcc": "MCC", "auc_ovr_macro": "AUC (macro)",
-        "MAE_m": "MAE (m)", "R2": "R²", "within_3m": "±3 m (%)",
+        "MAE_m": "MAE (m)", "R2": "R²", "within_3m": "±3 m (%)", "erro_grave": "Erro grave",
     }
-    _nome_modelo = lambda m: (m.replace("T2_", "").replace("T1_", "").replace("T5_", "")
-                               .replace("T3a_", "").replace("_ctx0", "").replace("_ctx1", "")
-                               .replace("direto_", "").replace("duas_etapas", "2 Etapas")
-                               .replace("media_simples", "Média Simples")
-                               .replace("baseline", "Linha de Base")
-                               .replace("rf", "Random Forest").replace("xgb", "XGBoost")
-                               .replace("svm", "SVM").replace("svr", "SVR"))
+
+    def _nome_modelo(m):
+        return (m.replace("T2_", "").replace("T1_", "").replace("T5_", "").replace("T4_", "")
+                 .replace("T3a_", "").replace("T3b_", "").replace("T3c_", "")
+                 .replace("T3d_", "").replace("T3e_", "")
+                 .replace("_ctx0", " (ctx0)").replace("_ctx1", " (ctx1)")
+                 .replace("direto_", "Directo — ").replace("duas_etapas", "Duas Etapas")
+                 .replace("media_simples", "Média Simples").replace("baseline", "Linha de Base")
+                 .replace("rf", "Random Forest").replace("xgb", "XGBoost")
+                 .replace("svm", "SVM").replace("svr", "SVR"))
 
     if metricas.empty:
         st.info("Ficheiro de métricas não encontrado. Execute `python run_all.py` primeiro.")
     else:
-        # ── Veredito (vencedores por tarefa) ──────────────────────────────────
-        section("Vencedor por tarefa", "emoji_events", "conjunto de teste")
+        st.caption("Resultados em dados **simulados** · não são exactidão de campo.")
 
-        tarefas_class = [("T2_potencial", "Potencial aquífero", "accuracy"),
-                         ("T1_camada", "Tipo de camada", "accuracy"),
-                         ("T5_tipo_aquifero", "Tipo de aquífero", "accuracy")]
-        tarefas_reg   = [("T3a_profundidade", "Profundidade (m)", "MAE_m")]
+        # ════════════════════════════════════════════════════════════════════════
+        # SECÇÃO A — CLASSIFICAÇÃO
+        # ════════════════════════════════════════════════════════════════════════
+        st.markdown(f"""
+        <div style="background:#0d2137;color:#f1f5f9;padding:14px 20px;border-radius:8px;
+             margin:12px 0 18px;display:flex;align-items:center;gap:10px">
+          <span class="material-symbols-rounded" style="font-size:22px;color:#5eb8ff">model_training</span>
+          <div>
+            <div style="font-size:1rem;font-weight:700;letter-spacing:-0.01em">Análise de Classificação</div>
+            <div style="font-size:0.78rem;color:#94a3b8;margin-top:2px">Tarefas T1 · T2 · T5 — conjuntos de teste (dados simulados)</div>
+          </div>
+        </div>""", unsafe_allow_html=True)
 
-        cols_ver = st.columns(len(tarefas_class) + len(tarefas_reg))
-        for i, (tarefa, nome_tarefa, met_key) in enumerate(tarefas_class + tarefas_reg):
-            df_t = metricas[metricas["tarefa"] == tarefa].copy()
+        # ── Veredito por tarefa ───────────────────────────────────────────────
+        section("Melhor modelo por tarefa de classificação", "workspace_premium",
+                "baseado em F1 (macro) no conjunto de teste")
+
+        tarefas_class = [
+            ("T2_potencial",    "T2 — Potencial aquífero",   "#1a6fb4"),
+            ("T1_camada",       "T1 — Tipo de camada",        "#7c3aed"),
+            ("T5_tipo_aquifero","T5 — Tipo de aquífero",      "#0d7366"),
+        ]
+        cols_w = st.columns(3)
+        for ci, (tarefa, nome_tarefa, cor) in enumerate(tarefas_class):
+            df_t = metricas[metricas["tarefa"] == tarefa].dropna(subset=["f1_macro"]).copy()
             if df_t.empty:
-                cols_ver[i].info(f"{nome_tarefa}: sem dados")
+                cols_w[ci].info(f"{nome_tarefa}: sem dados")
                 continue
-            df_t["nome_limpo"] = df_t["modelo"].apply(_nome_modelo)
-            if met_key == "MAE_m":
-                best_row = df_t.dropna(subset=[met_key]).loc[df_t[met_key].idxmin()]
-                val_str  = f"MAE = {best_row[met_key]:.1f} m"
-            else:
-                best_row = df_t.dropna(subset=[met_key]).loc[df_t[met_key].idxmax()]
-                val_str  = f"F1 = {best_row.get('f1_macro', best_row[met_key]):.3f}"
-            best_nome = best_row["nome_limpo"].upper()
-            with cols_ver[i]:
+            df_t["nome"] = df_t["modelo"].apply(_nome_modelo)
+            best = df_t.loc[df_t["f1_macro"].idxmax()]
+            segundo = df_t.nlargest(2, "f1_macro").iloc[1] if len(df_t) > 1 else None
+            dif_str = f"+{(best['f1_macro'] - segundo['f1_macro']):.3f} vs. 2.º" if segundo is not None else ""
+            with cols_w[ci]:
                 st.markdown(f"""
-                <div class="winner-card">
-                  <div class="wc-icon"><span class="material-symbols-rounded" style="font-size:20px;color:#15803d">emoji_events</span></div>
-                  <div>
-                    <div class="wc-title">{nome_tarefa}</div>
-                    <div class="wc-name">{best_nome}</div>
-                    <div class="wc-metric">{val_str}</div>
+                <div style="border:1.5px solid {cor};border-radius:8px;padding:14px 16px;background:#fff">
+                  <div style="font-size:0.68rem;font-weight:700;text-transform:uppercase;
+                       letter-spacing:0.07em;color:{cor};margin-bottom:6px">
+                    {icon("workspace_premium", 14, cor)}{nome_tarefa}
                   </div>
+                  <div style="font-size:1.1rem;font-weight:700;color:#0f172a">
+                    {best['nome'].upper()}
+                  </div>
+                  <div style="font-size:0.8rem;color:#475569;margin-top:4px">
+                    F1 = <strong>{best['f1_macro']:.3f}</strong>
+                    &nbsp;·&nbsp; Exactidão = <strong>{best['accuracy']:.3f}</strong>
+                    &nbsp;·&nbsp; Kappa = <strong>{best.get('kappa',float('nan')):.3f}</strong>
+                  </div>
+                  <div style="font-size:0.72rem;color:#64748b;margin-top:3px">{dif_str}</div>
                 </div>""", unsafe_allow_html=True)
 
         st.markdown("---")
 
-        # ── Comparação principal: T2 Potencial ────────────────────────────────
-        section("Comparação de modelos — Potencial aquífero (T2)", "leaderboard",
-                "conjunto de teste")
-        st.caption("Resultados em dados **simulados** · não são exactidão de campo.")
+        # ── T2: comparação detalhada ──────────────────────────────────────────
+        section("T2 — Potencial aquífero: comparação detalhada", "leaderboard",
+                "Random Forest · XGBoost · SVM")
 
         t2 = metricas[metricas["tarefa"] == "T2_potencial"].copy()
-        t2["nome"] = t2["modelo"].apply(_nome_modelo)
-        t2_map = {k.lower(): v for k, v in COR_MODELOS.items()}
-        t2["cor"] = t2["nome"].apply(lambda n: COR_MODELOS.get(n, "#94A3B8"))
+        t2["Modelo"] = t2["modelo"].apply(_nome_modelo)
+        # simplificar nomes (tirar contexto para legibilidade)
+        t2["Modelo"] = t2["Modelo"].str.replace(r"\s*\(ctx\d+\)", "", regex=True)
 
         col_bar, col_radar = st.columns([3, 2])
-
         with col_bar:
-            cols_bar = [c for c in ["accuracy", "f1_macro", "kappa"] if c in t2.columns]
-            melt = t2.melt(id_vars="nome", value_vars=cols_bar)
+            cols_b = [c for c in ["accuracy", "f1_macro", "kappa"] if c in t2.columns]
+            melt = t2.melt(id_vars="Modelo", value_vars=cols_b)
             melt["Métrica"] = melt["variable"].map(nomes_pt)
-            melt["Valor"] = melt["value"].fillna(0)
-            fig = px.bar(
-                melt, x="Métrica", y="Valor", color="nome",
-                barmode="group", text_auto=".3f",
-                color_discrete_map=COR_MODELOS,
-            )
-            fig.update_traces(textposition="outside", textfont_size=11)
-            plotly_layout(fig, height=420,
-                          yaxis=dict(range=[0, 1.1], title=None),
+            melt["Valor"]   = melt["value"].fillna(0)
+            cor_map = {
+                "Random Forest": COR_MODELOS["Random Forest"],
+                "XGBoost":       COR_MODELOS["XGBoost"],
+                "SVM":           COR_MODELOS["SVM"],
+                "Linha de Base": COR_MODELOS["Linha de Base"],
+            }
+            fig = px.bar(melt, x="Métrica", y="Valor", color="Modelo",
+                         barmode="group", text_auto=".3f",
+                         color_discrete_map=cor_map)
+            fig.update_traces(textposition="outside", textfont_size=11,
+                              marker_line_width=0)
+            plotly_layout(fig, height=400, yaxis=dict(range=[0, 1.15], title=None),
                           xaxis=dict(title=None), legend_title="Modelo",
                           title=dict(text="Métricas de classificação — T2 Potencial", font=dict(size=13)))
             st.plotly_chart(fig, use_container_width=True)
@@ -715,124 +770,252 @@ with aba2:
         with col_radar:
             radar_cols = [c for c in ["accuracy", "f1_macro", "kappa"] if c in t2.columns]
             fig = go.Figure()
+            seen = set()
             for _, row in t2.iterrows():
+                nome = row["Modelo"]
+                if nome in seen:
+                    continue
+                seen.add(nome)
                 vals = [float(row.get(c, 0) or 0) for c in radar_cols]
                 vals.append(vals[0])
-                cats = [nomes_pt.get(c, c) for c in radar_cols]
-                cats.append(cats[0])
+                cats = [nomes_pt.get(c, c) for c in radar_cols] + [nomes_pt.get(radar_cols[0], radar_cols[0])]
                 fig.add_trace(go.Scatterpolar(
-                    r=vals, theta=cats, fill="toself",
-                    name=row["nome"],
-                    line=dict(color=COR_MODELOS.get(row["nome"], "#888"), width=2),
-                    opacity=0.7,
+                    r=vals, theta=cats, fill="toself", name=nome,
+                    line=dict(color=cor_map.get(nome, "#888"), width=2.5), opacity=0.75,
                 ))
             fig.update_layout(
                 polar=dict(radialaxis=dict(visible=True, range=[0, 1], tickfont=dict(size=9)),
                            bgcolor="rgba(0,0,0,0)"),
                 font=dict(family="Inter, sans-serif", size=11, color="#334155"),
-                height=420, margin=dict(t=50, b=30, l=60, r=60),
+                height=400, margin=dict(t=50, b=30, l=55, r=55),
                 title=dict(text="Perfil de desempenho", font=dict(size=13)),
-                legend=dict(orientation="h", y=-0.15),
+                legend=dict(orientation="h", y=-0.18),
                 paper_bgcolor="rgba(0,0,0,0)",
             )
             st.plotly_chart(fig, use_container_width=True)
 
-        st.markdown("---")
-
-        # ── Tabela completa por tarefa ─────────────────────────────────────────
-        section("Tabela completa de métricas", "table_chart",
-                "todos os modelos e tarefas")
-
-        tarefas_disp = sorted(metricas["tarefa"].unique().tolist())
-        tarefa_sel = st.selectbox("Seleccionar tarefa", tarefas_disp,
-                                  format_func=lambda t: t.replace("_", " ").title(),
-                                  key="modelos_tarefa")
-
-        df_tarefa = metricas[metricas["tarefa"] == tarefa_sel].copy()
-        df_tarefa["Modelo"] = df_tarefa["modelo"].apply(_nome_modelo)
-        cols_show_m = ["Modelo"] + [c for c in ["accuracy", "f1_macro", "kappa", "erro_grave",
-                                                  "MAE_m", "R2", "within_3m"] if c in df_tarefa.columns]
-        df_show_m = df_tarefa[cols_show_m].rename(columns=nomes_pt).round(3)
-        st.dataframe(df_show_m, use_container_width=True, hide_index=True)
+        # ── Tabela completa T2 ────────────────────────────────────────────────
+        st.markdown("**Tabela completa — T2 Potencial aquífero**")
+        cols_t2 = ["Modelo"] + [c for c in ["accuracy", "f1_macro", "kappa", "erro_grave",
+                                              "n_treino", "n_teste"] if c in t2.columns]
+        df_t2_show = t2[cols_t2].rename(columns={**nomes_pt, "n_treino": "N treino", "n_teste": "N teste"}).round(3)
+        st.dataframe(df_t2_show, use_container_width=True, hide_index=True)
 
         st.markdown("---")
 
-        # ── Matriz de confusão ─────────────────────────────────────────────────
+        # ── Matriz de confusão T2 + Importância ──────────────────────────────
         col_cm, col_imp = st.columns(2)
-
         with col_cm:
-            section("Matriz de confusão", "grid_on", "T2 — potencial aquífero")
+            section("Matriz de confusão", "grid_on", "T2 — melhor modelo (RF)")
             if "T2" in cms:
                 cm_df = cms["T2"].copy()
-                # index = classe real (linhas), colunas = classe prevista
                 cm_df.index   = [str(i).capitalize() for i in cm_df.index]
                 cm_df.columns = [str(c).capitalize() for c in cm_df.columns]
-                fig = px.imshow(
-                    cm_df,
-                    text_auto=True,
+                fig = px.imshow(cm_df, text_auto=True,
                     color_continuous_scale=[[0, "#f0f4f8"], [0.5, "#6da9d6"], [1, "#0e4c7a"]],
-                    labels=dict(x="Classe prevista", y="Classe real", color="N.º SEV"),
-                )
+                    labels=dict(x="Classe prevista", y="Classe real", color="N.º SEV"))
                 plotly_layout(fig, height=360,
-                              title=dict(text="Matriz de confusão — T2 Potencial", font=dict(size=13)))
+                    title=dict(text="Matriz de confusão — T2 Potencial (RF)", font=dict(size=13)))
                 st.plotly_chart(fig, use_container_width=True)
             else:
-                st.info("Matriz de confusão não disponível.")
+                st.info("Matriz de confusão T2 não disponível.")
 
         with col_imp:
-            section("Variáveis mais importantes", "analytics", "Random Forest — T2")
+            section("Variáveis mais relevantes", "bar_chart_4_bars", "importância por permutação — T2 RF")
             if not imp.empty:
                 imp_t2 = imp[imp["tarefa"] == "T2"].copy() if "tarefa" in imp.columns else imp.copy()
                 if "modelo" in imp_t2.columns:
-                    imp_t2 = imp_t2[imp_t2["modelo"] == "RF"]
+                    imp_t2 = imp_t2[imp_t2["modelo"].str.upper() == "RF"]
                 imp_t2 = imp_t2.nlargest(12, "importancia")
                 if not imp_t2.empty:
-                    fig = px.bar(
-                        imp_t2, x="importancia", y="variavel", orientation="h",
-                        color_discrete_sequence=["#8B5CF6"],
-                    )
+                    fig = px.bar(imp_t2, x="importancia", y="variavel", orientation="h",
+                                 color_discrete_sequence=[COR_MODELOS["Random Forest"]])
                     fig.update_yaxes(autorange="reversed")
                     plotly_layout(fig, height=360,
-                                  title=dict(text="Importância por permutação — RF", font=dict(size=13)),
-                                  xaxis_title="Importância", yaxis_title=None)
+                        title=dict(text="Importância por permutação — RF T2", font=dict(size=13)),
+                        xaxis_title="Importância", yaxis_title=None)
                     st.plotly_chart(fig, use_container_width=True)
                 else:
-                    st.info("Sem dados de importância para T2.")
+                    st.info("Sem dados de importância para T2 RF.")
             else:
-                st.info("Ficheiro de importância de variáveis não encontrado.")
+                st.info("Ficheiro de importância não encontrado.")
 
         st.markdown("---")
 
-        # ── Comparação T1 e T5 ────────────────────────────────────────────────
+        # ── T1 e T5 lado a lado ───────────────────────────────────────────────
         col_t1, col_t5 = st.columns(2)
-
         with col_t1:
-            section("T1 — Tipo de camada", "layers")
+            section("T1 — Tipo de camada", "layers", "classificação litológica")
             t1 = metricas[metricas["tarefa"] == "T1_camada"].copy()
             if not t1.empty:
-                t1["nome"] = t1["modelo"].apply(_nome_modelo)
-                fig = px.bar(t1, x="nome", y=["accuracy", "f1_macro"],
-                             barmode="group", text_auto=".3f",
-                             color_discrete_sequence=["#8B5CF6", "#3B82F6"])
+                t1["Modelo"] = t1["modelo"].apply(_nome_modelo).str.replace(r"\s*\(ctx\d+\)", "", regex=True)
+                fig = px.bar(t1, x="Modelo", y=["accuracy", "f1_macro"], barmode="group",
+                             text_auto=".3f", color_discrete_sequence=["#7c3aed", "#a78bfa"])
                 fig.update_xaxes(title=None)
-                fig.update_yaxes(range=[0, 1.1], title=None)
-                plotly_layout(fig, height=320,
-                              title=dict(text="Classificação de camada (T1)", font=dict(size=13)))
+                fig.update_yaxes(range=[0, 1.15], title="Valor")
+                plotly_layout(fig, height=340,
+                    title=dict(text="T1 — Tipo de camada", font=dict(size=13)))
                 st.plotly_chart(fig, use_container_width=True)
+                st.markdown("**Tabela — T1**")
+                cols_show = ["Modelo"] + [c for c in ["accuracy", "f1_macro", "kappa"] if c in t1.columns]
+                st.dataframe(t1[cols_show].rename(columns=nomes_pt).round(3),
+                             use_container_width=True, hide_index=True)
 
         with col_t5:
-            section("T5 — Tipo de aquífero", "water")
+            section("T5 — Tipo de aquífero", "water_drop", "livre · semi-confinado · confinado")
             t5 = metricas[metricas["tarefa"] == "T5_tipo_aquifero"].copy()
             if not t5.empty:
-                t5["nome"] = t5["modelo"].apply(_nome_modelo)
-                fig = px.bar(t5, x="nome", y=["accuracy", "f1_macro"],
-                             barmode="group", text_auto=".3f",
-                             color_discrete_sequence=["#14B8A6", "#0EA5E9"])
+                t5["Modelo"] = t5["modelo"].apply(_nome_modelo)
+                fig = px.bar(t5, x="Modelo", y=["accuracy", "f1_macro"], barmode="group",
+                             text_auto=".3f", color_discrete_sequence=["#0d7366", "#2dd4bf"])
                 fig.update_xaxes(title=None)
-                fig.update_yaxes(range=[0, 1.1], title=None)
-                plotly_layout(fig, height=320,
-                              title=dict(text="Tipo de aquífero (T5)", font=dict(size=13)))
+                fig.update_yaxes(range=[0, 1.15], title="Valor")
+                plotly_layout(fig, height=340,
+                    title=dict(text="T5 — Tipo de aquífero", font=dict(size=13)))
                 st.plotly_chart(fig, use_container_width=True)
+                st.markdown("**Tabela — T5**")
+                cols_show5 = ["Modelo"] + [c for c in ["accuracy", "f1_macro", "kappa"] if c in t5.columns]
+                st.dataframe(t5[cols_show5].rename(columns=nomes_pt).round(3),
+                             use_container_width=True, hide_index=True)
+
+        st.markdown("<br>", unsafe_allow_html=True)
+
+        # ════════════════════════════════════════════════════════════════════════
+        # SECÇÃO B — REGRESSÃO
+        # ════════════════════════════════════════════════════════════════════════
+        st.markdown(f"""
+        <div style="background:#0d2137;color:#f1f5f9;padding:14px 20px;border-radius:8px;
+             margin:12px 0 18px;display:flex;align-items:center;gap:10px">
+          <span class="material-symbols-rounded" style="font-size:22px;color:#34d399">trending_down</span>
+          <div>
+            <div style="font-size:1rem;font-weight:700;letter-spacing:-0.01em">Análise de Regressão</div>
+            <div style="font-size:0.78rem;color:#94a3b8;margin-top:2px">Tarefas T3a–e · T4 — profundidades e salinidade (dados simulados)</div>
+          </div>
+        </div>""", unsafe_allow_html=True)
+
+        met_reg = metricas.dropna(subset=["MAE_m"]).copy()
+        met_reg["Modelo_limpo"] = met_reg["modelo"].apply(_nome_modelo)
+
+        if met_reg.empty:
+            st.info("Sem dados de regressão disponíveis.")
+        else:
+            # ── Veredito por tarefa de regressão ─────────────────────────────
+            section("Melhor modelo por tarefa de regressão", "workspace_premium",
+                    "menor MAE no conjunto de teste")
+
+            tarefas_reg_def = [
+                ("T3a_profundidade",         "T3a — Profundidade topo", "#1a6fb4"),
+                ("T3b_Nível freático",        "T3b — Nível freático",    "#0d7366"),
+                ("T3c_Espessura do aquífero", "T3c — Espessura aquífero","#7c3aed"),
+                ("T3d_Topo da argila",        "T3d — Topo argila",       "#b45309"),
+                ("T3e_Topo do substrato",     "T3e — Topo substrato",    "#be123c"),
+            ]
+            cols_rw = st.columns(len(tarefas_reg_def))
+            for ci, (tarefa, nome_t, cor) in enumerate(tarefas_reg_def):
+                df_t = met_reg[met_reg["tarefa"] == tarefa].copy()
+                if df_t.empty:
+                    cols_rw[ci].info(f"{nome_t}: sem dados")
+                    continue
+                best = df_t.loc[df_t["MAE_m"].idxmin()]
+                r2_str = f"R² = {best['R2']:.3f}" if not pd.isna(best.get("R2")) else ""
+                pm3_str = f"±3m = {best.get('within_3m',float('nan')):.0%}" if not pd.isna(best.get("within_3m")) else ""
+                with cols_rw[ci]:
+                    st.markdown(f"""
+                    <div style="border:1.5px solid {cor};border-radius:8px;padding:12px 14px;background:#fff">
+                      <div style="font-size:0.65rem;font-weight:700;text-transform:uppercase;
+                           letter-spacing:0.07em;color:{cor};margin-bottom:5px">
+                        {icon("workspace_premium", 13, cor)}{nome_t}
+                      </div>
+                      <div style="font-size:1rem;font-weight:700;color:#0f172a">
+                        {best['Modelo_limpo'].upper()}
+                      </div>
+                      <div style="font-size:0.76rem;color:#475569;margin-top:3px">
+                        MAE = <strong>{best['MAE_m']:.2f} m</strong>
+                        {f"&nbsp;·&nbsp;{r2_str}" if r2_str else ""}
+                      </div>
+                      <div style="font-size:0.7rem;color:#64748b">{pm3_str}</div>
+                    </div>""", unsafe_allow_html=True)
+
+            st.markdown("---")
+
+            # ── Gráfico MAE por tarefa e modelo ──────────────────────────────
+            section("MAE por tarefa e modelo", "bar_chart", "menor = melhor")
+
+            # Simplificar nomes de tarefas para o eixo
+            tarefa_map = {
+                "T3a_profundidade": "T3a Profundidade",
+                "T3b_Nível freático": "T3b Nível freático",
+                "T3c_Espessura do aquífero": "T3c Espessura",
+                "T3d_Topo da argila": "T3d Argila",
+                "T3e_Topo do substrato": "T3e Substrato",
+                "T4_salinidade": "T4 Salinidade",
+            }
+            # Excluir baselines e média simples (outliers que distorcem o eixo)
+            df_reg_plot = met_reg[~met_reg["Modelo_limpo"].str.contains(
+                "Linha de Base|Média Simples", na=False)].copy()
+            df_reg_plot["Tarefa_curta"] = df_reg_plot["tarefa"].map(tarefa_map).fillna(df_reg_plot["tarefa"])
+            # Simplificar nome modelo para legibilidade
+            df_reg_plot["Modelo_plot"] = df_reg_plot["Modelo_limpo"].str.replace(
+                r"Directo — ", "", regex=True).str.replace(r"\s*\(ctx\d+\)", "", regex=True)
+
+            cor_reg = {
+                "Random Forest": COR_MODELOS["Random Forest"],
+                "XGBoost":       COR_MODELOS["XGBoost"],
+                "SVM":           COR_MODELOS["SVM"],
+                "SVR":           "#14B8A6",
+                "Duas Etapas":   "#f59e0b",
+            }
+            fig = px.bar(df_reg_plot, x="Tarefa_curta", y="MAE_m", color="Modelo_plot",
+                         barmode="group", text_auto=".1f",
+                         color_discrete_map=cor_reg)
+            fig.update_traces(textposition="outside", textfont_size=10, marker_line_width=0)
+            plotly_layout(fig, height=420,
+                yaxis=dict(title="MAE (m)"),
+                xaxis=dict(title=None),
+                legend_title="Modelo",
+                title=dict(text="Erro médio absoluto (MAE) por tarefa de regressão", font=dict(size=13)))
+            st.plotly_chart(fig, use_container_width=True)
+
+            # ── R² por tarefa ────────────────────────────────────────────────
+            df_r2 = df_reg_plot.dropna(subset=["R2"])
+            if not df_r2.empty:
+                col_r2, col_pm3 = st.columns(2)
+                with col_r2:
+                    section("R² por tarefa", "show_chart", "maior = melhor")
+                    fig2 = px.bar(df_r2, x="Tarefa_curta", y="R2", color="Modelo_plot",
+                                  barmode="group", text_auto=".3f", color_discrete_map=cor_reg)
+                    fig2.update_traces(textposition="outside", textfont_size=10, marker_line_width=0)
+                    plotly_layout(fig2, height=380, yaxis=dict(title="R²", range=[0, 1.15]),
+                                  xaxis=dict(title=None), legend_title="Modelo",
+                                  title=dict(text="R² por tarefa de regressão", font=dict(size=13)))
+                    st.plotly_chart(fig2, use_container_width=True)
+
+                with col_pm3:
+                    df_p3 = df_reg_plot.dropna(subset=["within_3m"])
+                    section("% previsões a ±3 m", "percent", "maior = melhor")
+                    if not df_p3.empty:
+                        fig3 = px.bar(df_p3, x="Tarefa_curta", y="within_3m", color="Modelo_plot",
+                                      barmode="group", text_auto=".0%", color_discrete_map=cor_reg)
+                        fig3.update_traces(textposition="outside", textfont_size=10, marker_line_width=0)
+                        plotly_layout(fig3, height=380, yaxis=dict(title="% a ±3 m", tickformat=".0%"),
+                                      xaxis=dict(title=None), legend_title="Modelo",
+                                      title=dict(text="Previsões dentro de ±3 m", font=dict(size=13)))
+                        st.plotly_chart(fig3, use_container_width=True)
+                    else:
+                        st.info("Sem dados de ±3 m.")
+
+            st.markdown("---")
+
+            # ── Tabela completa de regressão ──────────────────────────────────
+            section("Tabela completa de métricas de regressão", "table_chart")
+            cols_reg_show = ["tarefa", "Modelo_limpo", "MAE_m", "R2", "within_3m"]
+            cols_exist_reg = [c for c in cols_reg_show if c in met_reg.columns]
+            df_reg_tab = met_reg[cols_exist_reg].rename(columns={
+                "tarefa": "Tarefa", "Modelo_limpo": "Modelo",
+                "MAE_m": "MAE (m)", "R2": "R²", "within_3m": "±3 m (%)",
+            })
+            df_reg_tab["Tarefa"] = df_reg_tab["Tarefa"].map(tarefa_map).fillna(df_reg_tab["Tarefa"])
+            st.dataframe(df_reg_tab.round(3), use_container_width=True, hide_index=True)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
