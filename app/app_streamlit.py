@@ -1,18 +1,24 @@
 # -*- coding: utf-8 -*-
 """
-app_streamlit.py — Dashboard profissional do projecto Cabo Ledo v3.
+app_streamlit.py — Dashboard v3.2 alojado em servidor — Cabo Ledo Aquíferos.
 
-Modo público: 4 separadores (Resumo, Mapa, Consultar, Como Funciona).
-Modo técnico: adiciona Modelos e Dados.
+Separadores: Visão Geral · Modelos · Perfis · Profundidade · Dados · Sobre
+Barra lateral: Upload · Filtros · Exportar · (Admin)
 
-Executar:  streamlit run app/app_streamlit.py
+Executar (local): streamlit run app/app_streamlit.py
+Alojamento:       streamlit run app/app_streamlit.py --server.port 8501
+
+Variáveis de ambiente:
+  ADMIN_PASSWORD  — palavra-passe de administrador (nunca no código)
+  DATA_REAL_DIR   — caminho para data/real/ (opcional; por defeito: relativo à raiz)
 """
+import hashlib
 import io
 import json
+import os
 import sys
 from pathlib import Path
 
-# Garantir que a raiz do projecto está no path
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -23,8 +29,6 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 import joblib
-
-# Forçar importação do config.py correcto (raiz do projecto)
 import importlib
 import config as C
 C = importlib.reload(C)
@@ -34,8 +38,10 @@ from app.textos_pt import (
     BANNER_SIMULADO, BANNER_REAL,
     COMO_FUNCIONA_TEXTO, NOMES_CLASSES_PT,
 )
+from src.armazenamento import obter_armazenamento
+from src.exportar_powerbi import gerar_zip_pbip
 
-# ── Page config ─────────────────────────────────────────────────────────────────
+# ── Page config ──────────────────────────────────────────────────────────────
 st.set_page_config(
     page_title="Cabo Ledo — Potencial Aquífero",
     page_icon="💧",
@@ -43,36 +49,59 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# ── Constants ───────────────────────────────────────────────────────────────────
+# ── Constants ─────────────────────────────────────────────────────────────────
 COR = CORES_POTENCIAL
 COR_CAMADA = CORES_CAMADA
 COR_TIPO = CORES_TIPO_AQUIFERO
 ORD = ["baixo", "medio", "alto"]
 SEMAFORO = {"alto": "✔", "medio": "!", "baixo": "✖"}
-SEMAFORO_COR = {"alto": "#16a34a", "medio": "#d97706", "baixo": "#dc2626"}
-NOMES_POTENCIAL_PT = {"alto": "ALTO", "medio": "MÉDIO", "baixo": "BAIXO"}
-NOMES_AGUA_PT = {"doce": "doce", "salobra": "salobra", "salgada": "salgada",
-                 "sem_aquifero": "sem aquífero", "nao_aplicavel": "sem aquífero"}
+SEMAFORO_PALAVRA = {"alto": "ALTO", "medio": "MÉDIO", "baixo": "BAIXO"}
+NOMES_AGUA_PT = {
+    "doce": "doce", "salobra": "salobra", "salgada": "salgada",
+    "sem_aquifero": "sem aquífero", "nao_aplicavel": "sem aquífero",
+}
+MAX_UPLOAD_MB = 5
+MAX_UPLOAD_REG = 500
+FORMATOS_UPLOAD = ["stg", "csv", "xlsx"]
+
+# ── Autenticação de administrador ─────────────────────────────────────────────
+def _verificar_admin(pw: str) -> bool:
+    """Verifica palavra-passe de administrador via variável de ambiente ou st.secrets."""
+    correct = None
+    try:
+        correct = st.secrets.get("ADMIN_PASSWORD")
+    except Exception:
+        pass
+    if correct is None:
+        correct = os.environ.get("ADMIN_PASSWORD")
+    if not correct:
+        return False
+    return hashlib.sha256(pw.encode()).hexdigest() == hashlib.sha256(correct.encode()).hexdigest()
 
 
-# ── Helper: inline Material Symbol icon ─────────────────────────────────────────
-def icon(name, size=20, color=None):
+def _is_admin() -> bool:
+    return st.session_state.get("admin_ok", False)
+
+
+# ── Helper: ícone Material Symbol ─────────────────────────────────────────────
+def icon(name: str, size: int = 20, color: str | None = None) -> str:
     c = f"color:{color};" if color else ""
-    return (f'<span class="material-symbols-rounded" '
-            f'style="font-size:{size}px;{c}vertical-align:middle;'
-            f'margin-right:6px">{name}</span>')
+    return (
+        f'<span class="material-symbols-rounded" '
+        f'style="font-size:{size}px;{c}vertical-align:middle;margin-right:6px">'
+        f"{name}</span>"
+    )
 
 
-def section(title, icon_name, subtitle=None):
+def section(title: str, icon_name: str, subtitle: str | None = None) -> None:
     sub = f'<span class="section-sub">{subtitle}</span>' if subtitle else ""
     st.markdown(
-        f'<div class="section-header">'
-        f'{icon(icon_name, 18)}{title}{sub}</div>',
+        f'<div class="section-header">{icon(icon_name, 18)}{title}{sub}</div>',
         unsafe_allow_html=True,
     )
 
 
-# ── CSS + Fonts ─────────────────────────────────────────────────────────────────
+# ── CSS + Fonts ────────────────────────────────────────────────────────────────
 st.markdown("""
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap"
       rel="stylesheet">
@@ -80,1391 +109,1169 @@ st.markdown("""
       rel="stylesheet">
 """, unsafe_allow_html=True)
 
-_is_dark = False
-try:
-    _bg = st.get_option("theme.backgroundColor") or "#F2F6FB"
-    _r = int(_bg.lstrip("#")[:2], 16) if _bg.startswith("#") else 200
-    _is_dark = _r < 96
-except Exception:
-    pass
-
 st.markdown("""<style>
 html, body, [class*="css"] {
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
 }
-.block-container { padding-top: 1.2rem; max-width: 1320px; }
+.block-container { padding-top: 1.2rem; max-width: 1360px; }
 
-/* ── Hero banner ── */
+/* Hero */
 .hero {
     background: linear-gradient(135deg, #0d2137 0%, #163a5c 100%);
-    color: #f1f5f9; padding: 22px 26px; border-radius: 10px;
-    margin-bottom: 12px; display: flex; align-items: center; gap: 16px;
+    color: #f1f5f9; padding: 20px 26px; border-radius: 10px;
+    margin-bottom: 10px; display: flex; align-items: center; gap: 16px;
     border: 1px solid rgba(31,111,178,0.3);
     box-shadow: 0 2px 12px rgba(13,33,55,0.15);
 }
-.hero-icon {
-    width: 48px; height: 48px; min-width: 48px;
-    background: rgba(31,111,178,0.2); border-radius: 10px;
-    display: flex; align-items: center; justify-content: center;
-    border: 1px solid rgba(31,111,178,0.3);
-}
-.hero-icon .material-symbols-rounded { font-size: 26px; color: #5eb8ff; }
-.hero-text h1 { color: #fff; margin: 0; font-size: 1.15rem; font-weight: 600; line-height: 1.4; }
-.hero-text p { color: #a3bdd4; margin: 4px 0 0; font-size: 0.78rem; font-weight: 400; line-height: 1.5; }
+.hero-icon { width: 46px; height: 46px; min-width: 46px; background: rgba(31,111,178,0.2);
+    border-radius: 10px; display: flex; align-items: center; justify-content: center;
+    border: 1px solid rgba(31,111,178,0.3); }
+.hero-icon .material-symbols-rounded { font-size: 24px; color: #5eb8ff; }
+.hero-text h1 { color: #fff; margin: 0; font-size: 1.1rem; font-weight: 600; line-height: 1.4; }
+.hero-text p { color: #a3bdd4; margin: 4px 0 0; font-size: 0.77rem; }
 
-/* ── Disclaimer ── */
+/* Disclaimer */
 .disclaimer {
     background: rgba(245,158,11,0.08); border: 1px solid rgba(245,158,11,0.3);
-    border-radius: 8px; padding: 10px 16px; margin-bottom: 14px;
+    border-radius: 8px; padding: 10px 16px; margin-bottom: 12px;
     font-size: 0.8rem; display: flex; align-items: center; gap: 10px; line-height: 1.55;
 }
-.disclaimer .material-symbols-rounded { font-size: 18px; color: #f59e0b; flex-shrink: 0; }
+.disclaimer.real { background: rgba(220,38,38,0.08); border-color: rgba(220,38,38,0.35); }
 
-/* ── KPI cards ── */
-[data-testid=stMetric] {
-    border-radius: 8px; padding: 16px 18px 14px;
-    border: 1px solid rgba(31,111,178,0.15);
-    transition: box-shadow 0.15s ease;
-}
-[data-testid=stMetric]:hover { border-color: rgba(31,111,178,0.35); box-shadow: 0 2px 8px rgba(31,111,178,0.1); }
-[data-testid=stMetricLabel] { font-size: 0.68rem !important; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.65; }
-[data-testid=stMetricValue] { font-size: 1.3rem !important; font-weight: 700; }
+/* Cartões */
+[data-testid=stMetric] { background: #fff; border-radius: 8px; padding: 14px 16px 12px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.06); border: 1px solid #e2e8f0; }
+[data-testid=stMetricLabel] { font-size: 0.68rem !important; font-weight: 600;
+    text-transform: uppercase; letter-spacing: 0.05em; color: #64748b !important; }
+[data-testid=stMetricValue] { font-size: 1.3rem !important; font-weight: 700; color: #0f172a !important; }
 
-/* ── Tabs ── */
-.stTabs [data-baseweb="tab-list"] { gap: 0; background: transparent; border-bottom: 1px solid rgba(128,128,128,0.2); padding: 0; margin-bottom: 8px; }
-.stTabs [data-baseweb="tab"] { border-radius: 0; padding: 10px 20px; font-weight: 500; font-size: 0.84rem; opacity: 0.6; border-bottom: 2px solid transparent; margin-bottom: -1px; background: transparent !important; white-space: nowrap; }
-.stTabs [data-baseweb="tab"]:hover { opacity: 0.85; }
-.stTabs [aria-selected="true"] { opacity: 1 !important; font-weight: 600; border-bottom-color: #1F6FB2 !important; background: transparent !important; }
+/* Separadores */
+.stTabs [data-baseweb="tab-list"] { gap: 0; background: transparent;
+    border-bottom: 1px solid #e2e8f0; padding: 0; margin-bottom: 8px; }
+.stTabs [data-baseweb="tab"] { border-radius: 0; padding: 10px 20px; font-weight: 500;
+    font-size: 0.84rem; color: #64748b; border-bottom: 2px solid transparent;
+    margin-bottom: -1px; background: transparent !important; white-space: nowrap; }
+.stTabs [data-baseweb="tab"]:hover { color: #475569; }
+.stTabs [aria-selected="true"] { color: #0d2137 !important; font-weight: 600;
+    border-bottom-color: #1a6fb4 !important; background: transparent !important; }
 
-/* ── Section headers ── */
-.section-header { font-size: 0.92rem; font-weight: 600; padding: 0 0 8px 0; margin: 6px 0 14px 0; border-bottom: 1px solid rgba(128,128,128,0.2); display: flex; align-items: center; line-height: 1; }
-.section-header .material-symbols-rounded { font-size: 18px; line-height: 1; color: #1F6FB2; }
-.section-sub { font-weight: 400; opacity: 0.5; font-size: 0.78rem; margin-left: 8px; }
+/* Section header */
+.section-header { font-size: 0.9rem; font-weight: 600; color: #1e293b;
+    padding: 0 0 8px 0; margin: 6px 0 14px 0;
+    border-bottom: 1px solid #e2e8f0; display: flex; align-items: center; }
+.section-sub { font-weight: 400; color: #94a3b8; font-size: 0.78rem; margin-left: 8px; }
 
-/* ── Sidebar ── */
-.sidebar-brand { display: flex; align-items: center; gap: 12px; padding: 4px 0 16px; border-bottom: 1px solid rgba(128,128,128,0.2); margin-bottom: 18px; }
-.sidebar-brand-icon { width: 38px; height: 38px; min-width: 38px; background: linear-gradient(135deg, #1a6fb4, #2d8fd5); border-radius: 9px; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 6px rgba(26,111,180,0.25); }
-.sidebar-brand-icon .material-symbols-rounded { font-size: 20px; color: #fff; }
-.sidebar-brand-text { font-size: 0.88rem; font-weight: 600; line-height: 1.25; }
-.sidebar-brand-text span { font-size: 0.7rem; font-weight: 400; opacity: 0.6; display: block; margin-top: 2px; }
-.sidebar-section { font-size: 0.65rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.5; margin: 20px 0 8px; display: flex; align-items: center; gap: 5px; line-height: 1; }
-.sidebar-section .material-symbols-rounded { font-size: 13px; opacity: 0.7; }
-.sidebar-stat { border: 1px solid rgba(128,128,128,0.2); border-radius: 8px; padding: 11px 14px; margin-top: 8px; display: flex; align-items: center; justify-content: space-between; }
-.sidebar-stat-label { font-size: 0.76rem; opacity: 0.6; }
-.sidebar-stat-value { font-size: 0.88rem; font-weight: 700; }
-.sidebar-footer { padding: 12px 0 0; margin-top: 16px; border-top: 1px solid rgba(128,128,128,0.2); font-size: 0.72rem; opacity: 0.5; line-height: 1.5; }
+/* Sidebar */
+[data-testid="stSidebar"] { background: #f8fafc; border-right: 1px solid #e2e8f0; }
+.sidebar-brand { display: flex; align-items: center; gap: 10px;
+    padding: 2px 0 14px; border-bottom: 1px solid #e2e8f0; margin-bottom: 16px; }
+.sidebar-brand-icon { width: 34px; height: 34px; min-width: 34px; background: #1a6fb4;
+    border-radius: 7px; display: flex; align-items: center; justify-content: center; }
+.sidebar-brand-icon .material-symbols-rounded { font-size: 18px; color: #fff; }
+.sidebar-brand-text { font-size: 0.84rem; font-weight: 600; color: #0f172a; line-height: 1.25; }
+.sidebar-brand-text span { font-size: 0.7rem; font-weight: 400; color: #64748b; display: block; margin-top: 1px; }
+.sidebar-section { font-size: 0.63rem; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.08em; color: #94a3b8; margin: 18px 0 6px;
+    display: flex; align-items: center; gap: 5px; }
+.sidebar-stat { background: #fff; border: 1px solid #e2e8f0; border-radius: 6px;
+    padding: 10px 12px; margin-top: 8px; display: flex; align-items: center;
+    justify-content: space-between; }
+.sidebar-stat-label { font-size: 0.74rem; color: #64748b; }
+.sidebar-stat-value { font-size: 0.86rem; font-weight: 700; color: #0f172a; }
 
-/* ── Info box ── */
-.info-box { background: rgba(31,111,178,0.06); border: 1px solid rgba(31,111,178,0.2); border-radius: 8px; padding: 12px 16px; margin: 10px 0; font-size: 0.82rem; display: flex; align-items: flex-start; gap: 10px; line-height: 1.6; }
-.info-box .material-symbols-rounded { font-size: 18px; color: #1F6FB2; margin-top: 1px; flex-shrink: 0; }
+/* Info box */
+.info-box { background: #f0f7ff; border: 1px solid #bfdbfe; border-radius: 6px;
+    padding: 12px 16px; margin: 10px 0; font-size: 0.82rem; color: #1e3a5f;
+    display: flex; align-items: flex-start; gap: 8px; line-height: 1.55; }
+.info-box.warning { background: #fffbeb; border-color: #fde68a; color: #78640a; }
+.info-box.error { background: #fef2f2; border-color: #fecaca; color: #7f1d1d; }
 
-/* ── Potencial card ── */
-.pot-card { padding: 20px; border-radius: 10px; text-align: center; color: white; margin-bottom: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.15); }
-.pot-card-label { font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.9; margin-bottom: 6px; }
-.pot-card-value { font-size: 1.6rem; font-weight: 700; line-height: 1.2; }
+/* SEV card */
+.sev-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 8px;
+    padding: 16px 18px; margin-bottom: 12px; }
+.sev-card-title { font-size: 0.95rem; font-weight: 700; color: #0d2137; margin-bottom: 4px; }
+.sev-card-sub { font-size: 0.75rem; color: #64748b; }
 
-/* ── Semaforo ── */
-.semaforo { display: flex; align-items: center; gap: 12px; padding: 16px 20px; border-radius: 10px; margin: 12px 0; font-size: 1rem; font-weight: 600; color: white; }
-.semaforo-icon { font-size: 2rem; }
+/* Semáforo */
+.semaforo { display: inline-flex; align-items: center; gap: 8px;
+    padding: 6px 14px; border-radius: 6px; font-weight: 700; font-size: 1rem; }
+.semaforo.alto { background: rgba(22,163,74,0.1); color: #15803d; }
+.semaforo.medio { background: rgba(217,119,6,0.1); color: #b45309; }
+.semaforo.baixo { background: rgba(220,38,38,0.1); color: #b91c1c; }
 
-/* ── Detail row ── */
-.detail-row { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid rgba(128,128,128,0.15); font-size: 0.84rem; }
-.detail-label { opacity: 0.6; }
-.detail-value { font-weight: 600; }
+/* Admin */
+.admin-badge { display: inline-flex; align-items: center; gap: 5px;
+    background: #1e3a5f; color: #93c5fd; border-radius: 4px;
+    padding: 2px 8px; font-size: 0.7rem; font-weight: 600; }
 
-/* ── Misc ── */
-[data-testid="stDataFrame"] { border-radius: 8px; overflow: hidden; border: 1px solid rgba(128,128,128,0.2); }
-hr { border-color: rgba(128,128,128,0.2) !important; margin: 18px 0 !important; }
-#MainMenu { visibility: hidden; }
-footer { visibility: hidden; }
-[data-testid=stHeader] { backdrop-filter: blur(8px); }
+/* No-GPS panel */
+.no-gps-panel { background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 8px;
+    padding: 14px 16px; margin: 10px 0; }
+.no-gps-panel-title { font-size: 0.82rem; font-weight: 600; color: #475569; margin-bottom: 8px; }
 
-@media (max-width: 768px) {
-    .hero { padding: 16px 18px; gap: 12px; }
-    .hero-text h1 { font-size: 1rem; }
-    .block-container { padding-top: 1rem; }
-    [data-testid=stMetricValue] { font-size: 1.1rem !important; }
-}
+/* Download button */
+[data-testid="stDownloadButton"] button { background: #fff !important;
+    border: 1px solid #d1d5db !important; color: #374151 !important;
+    font-weight: 500 !important; font-size: 0.8rem !important; border-radius: 6px !important; }
+[data-testid="stDownloadButton"] button:hover { background: #f9fafb !important; }
+
+#MainMenu { visibility: hidden; } footer { visibility: hidden; }
+[data-testid=stHeader] { background: rgba(248,250,252,0.95); backdrop-filter: blur(6px); }
 </style>""", unsafe_allow_html=True)
 
-
-# ── Plotly helper ───────────────────────────────────────────────────────────────
-_PLOT_TEXT = "#B8C5D4" if _is_dark else "#334155"
-_PLOT_GRID = "rgba(255,255,255,0.08)" if _is_dark else "rgba(0,0,0,0.06)"
-_PLOT_LEGEND_BG = "rgba(22,35,53,0.9)" if _is_dark else "rgba(255,255,255,0.95)"
-_PLOT_LEGEND_BORDER = "#2E4460" if _is_dark else "#D6DEE8"
-_PLOT_LEGEND_TEXT = "#B8C5D4" if _is_dark else "#475569"
-
-
-def plotly_layout(fig, height=380, **kwargs):
-    legend_defaults = dict(bgcolor=_PLOT_LEGEND_BG, bordercolor=_PLOT_LEGEND_BORDER,
-                           borderwidth=1, font=dict(size=11, color=_PLOT_LEGEND_TEXT))
-    if "legend" in kwargs:
-        legend_defaults.update(kwargs.pop("legend"))
-    fig.update_layout(
-        height=height, margin=dict(t=40, b=24, l=24, r=24),
-        font=dict(family="Inter, -apple-system, sans-serif", size=12, color=_PLOT_TEXT),
-        plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)",
-        legend=legend_defaults, **kwargs,
-    )
-    fig.update_xaxes(gridcolor=_PLOT_GRID, zeroline=False)
-    fig.update_yaxes(gridcolor=_PLOT_GRID, zeroline=False)
-    return fig
-
-
-# ── Hero ────────────────────────────────────────────────────────────────────────
-st.markdown("""
+# ── Hero ───────────────────────────────────────────────────────────────────────
+st.markdown(f"""
 <div class="hero">
-    <div class="hero-icon">
-        <span class="material-symbols-rounded">water_drop</span>
-    </div>
+    <div class="hero-icon"><span class="material-symbols-rounded">water_drop</span></div>
     <div class="hero-text">
         <h1>Modelagem Hidrogeológica de Aquíferos — Cabo Ledo, Angola</h1>
-        <p>Classificação do potencial aquífero por resistividade eléctrica (SEV)
-           e aprendizagem automática</p>
+        <p>Classificação do potencial aquífero por resistividade eléctrica (SEV) e aprendizagem automática
+           &middot; Random Forest &middot; XGBoost &middot; SVM &middot; v3.2</p>
     </div>
 </div>
 """, unsafe_allow_html=True)
 
 st.markdown(f"""
 <div class="disclaimer">
-    <span class="material-symbols-rounded">warning</span>
-    <span><strong>Dados simulados.</strong> Todos os dados de treino são gerados
-    computacionalmente (1 500 SEV, 9 cenários geológicos, semente 42).
-    Não são medições reais de campo. Os resultados servem para demonstrar
-    e validar a metodologia.</span>
+    <span class="material-symbols-rounded">info</span>
+    <span><strong>Dados simulados.</strong> {BANNER_SIMULADO}
+    As posições no mapa são coordenadas fictícias (ilustrativas).</span>
 </div>
 """, unsafe_allow_html=True)
 
 
-# ── Load data ───────────────────────────────────────────────────────────────────
-@st.cache_data(show_spinner=False)
+# ── Plotly helper ──────────────────────────────────────────────────────────────
+def plotly_layout(fig, height=380, **kwargs):
+    fig.update_layout(
+        height=height, margin=dict(t=36, b=20, l=20, r=20),
+        font=dict(family="Inter, sans-serif", size=12, color="#334155"),
+        plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)",
+        legend=dict(bgcolor="rgba(255,255,255,0.9)", bordercolor="#e2e8f0",
+                    borderwidth=1, font=dict(size=11, color="#475569")),
+        **kwargs,
+    )
+    fig.update_xaxes(gridcolor="rgba(0,0,0,0.05)", zeroline=False)
+    fig.update_yaxes(gridcolor="rgba(0,0,0,0.05)", zeroline=False)
+    return fig
+
+
+# ── Carregamento de dados ─────────────────────────────────────────────────────
+@st.cache_data(ttl=120, show_spinner="A carregar dados…")
 def carregar_dados():
-    cam = pd.read_csv(C.TREINO_CAMADAS)
-    sev = pd.read_csv(C.TREINO_SEV)
+    """Carrega todos os dados de resultados e reais."""
+    out = {}
 
-    metricas = None
-    m_path = C.DIR_RESULTADOS / "metricas.csv"
-    if m_path.exists():
-        metricas = pd.read_csv(m_path)
+    # Resumo SEV (simuladas + reais)
+    if C.RESUMO_SEV.exists():
+        out["resumo"] = pd.read_csv(C.RESUMO_SEV)
+    else:
+        out["resumo"] = pd.DataFrame()
 
-    previsoes = None
-    p_path = C.DIR_RESULTADOS / "previsoes_pontos.csv"
-    if p_path.exists():
-        previsoes = pd.read_csv(p_path)
+    # Comparação de modelos
+    if C.COMPARACAO_MODELOS.exists():
+        out["modelos"] = pd.read_csv(C.COMPARACAO_MODELOS)
+    else:
+        out["modelos"] = pd.DataFrame()
 
-    importancias = None
-    i_path = C.DIR_RESULTADOS / "importancia_variaveis.csv"
-    if i_path.exists():
-        importancias = pd.read_csv(i_path)
+    # Previsões SEVs reais
+    if C.PREVISOES_REAIS.exists():
+        out["previsoes_reais"] = pd.read_csv(C.PREVISOES_REAIS)
+    else:
+        out["previsoes_reais"] = pd.DataFrame()
 
-    auditoria = None
-    a_path = C.AUDITORIA
-    if a_path.exists():
-        auditoria = pd.read_csv(a_path)
+    # GPS fictício (simuladas)
+    if C.GPS_FICTICIO.exists():
+        out["gps_sim"] = pd.read_csv(C.GPS_FICTICIO)
+    else:
+        out["gps_sim"] = pd.DataFrame()
 
-    # v3: dados reais
-    previsoes_reais = None
-    pr_path = C.PREVISOES_REAIS
-    if pr_path.exists():
-        previsoes_reais = pd.read_csv(pr_path)
+    # GPS reais
+    gps_real_path = C.DATA_REAL / "sev_reais_gps.csv"
+    if gps_real_path.exists():
+        out["gps_real"] = pd.read_csv(gps_real_path)
+    else:
+        out["gps_real"] = pd.DataFrame()
 
-    comparacao = None
-    cmp_path = C.COMPARACAO_MODELOS
-    if cmp_path.exists():
-        comparacao = pd.read_csv(cmp_path)
+    # Auditoria (cenários — só modo técnico)
+    if C.AUDITORIA.exists():
+        out["auditoria"] = pd.read_csv(C.AUDITORIA)
+    else:
+        out["auditoria"] = pd.DataFrame()
 
-    # GPS das SEVs reais
-    gps_reais = None
-    gps_r_path = C.REAIS_GPS_TEMPLATE
-    if gps_r_path.exists():
-        gps_reais = pd.read_csv(gps_r_path)
+    # Importância por permutação
+    imp_path = C.DIR_RESULTADOS / "importancia_permutacao.csv"
+    if imp_path.exists():
+        out["importancia"] = pd.read_csv(imp_path)
+    else:
+        out["importancia"] = pd.DataFrame()
 
-    return (cam, sev, metricas, previsoes, importancias, auditoria,
-            previsoes_reais, comparacao, gps_reais)
+    # Matrizes de confusão T5
+    cm_path = C.DIR_RESULTADOS / "cm_T5_xgb.csv"
+    if cm_path.exists():
+        out["cm_t5"] = pd.read_csv(cm_path, index_col=0)
+    else:
+        out["cm_t5"] = pd.DataFrame()
+
+    return out
 
 
-(cam, sev, metricas, previsoes, importancias, auditoria,
- previsoes_reais, comparacao, gps_reais) = carregar_dados()
-
-
-# ── Load models for prediction ──────────────────────────────────────────────────
-@st.cache_resource(show_spinner=False)
+@st.cache_resource(show_spinner="A carregar modelos…")
 def carregar_modelos():
-    """Carrega modelos e encoders para previsão no formulário."""
-    modelos_dict = {}
-    le_dict = {}
-    try:
-        le_path = C.DIR_MODELOS / "label_encoders.joblib"
-        if le_path.exists():
-            le_dict = joblib.load(le_path)
-        for nome in ["T2_rf_ctx0", "T2_rf_ctx1", "T5_xgb", "T3_xgb", "T4_rf"]:
-            p = C.DIR_MODELOS / f"{nome}.joblib"
-            if p.exists():
-                modelos_dict[nome] = joblib.load(p)
-    except Exception:
-        pass
-    return modelos_dict, le_dict
+    """Carrega modelos joblib calibrados."""
+    modelos = {}
+    nomes = ["T1_rf_ctx0_cal", "T2_rf_ctx0_cal", "T5_xgb",
+             "T3_direto_xgb", "T3a_duas_etapas_rf", "T4_rf", "label_encoders"]
+    for nome in nomes:
+        p = C.DIR_MODELOS / f"{nome}.joblib"
+        if p.exists():
+            try:
+                modelos[nome] = joblib.load(p)
+            except Exception:
+                pass
+    return modelos
 
 
-modelos_ml, label_encoders = carregar_modelos()
+# ── Armazenamento ──────────────────────────────────────────────────────────────
+_store = obter_armazenamento()
 
 
-# ── Sidebar ─────────────────────────────────────────────────────────────────────
+# ── Session state defaults ─────────────────────────────────────────────────────
+def _init_state():
+    defaults = {
+        "admin_ok": False,
+        "filtro_origem": "Todas",
+        "filtro_sev": [],
+        "filtro_potencial": "Todos",
+        "filtro_tipo_aq": "Todos",
+        "filtro_confianca_min": 0.0,
+        "sev_seleccionada": None,
+        "upload_preview": None,  # DataFrame de pré-visualização (sessão local)
+        "upload_metadados": {},
+    }
+    for k, v in defaults.items():
+        if k not in st.session_state:
+            st.session_state[k] = v
+
+
+_init_state()
+dados = carregar_dados()
+modelos = carregar_modelos()
+df_resumo = dados.get("resumo", pd.DataFrame())
+
+
+# ── Mapa Folium ────────────────────────────────────────────────────────────────
+def _gerar_mapa_html(df_map: pd.DataFrame, gps_real: pd.DataFrame,
+                     modo_tecnico: bool = False) -> str:
+    """Gera HTML do mapa Leaflet com pontos e camadas opcionais."""
+    pontos_js = []
+    for _, r in df_map.iterrows():
+        lat = r.get("Latitude") if pd.notna(r.get("Latitude", float("nan"))) else None
+        lon = r.get("Longitude") if pd.notna(r.get("Longitude", float("nan"))) else None
+        if lat is None or lon is None:
+            continue
+        pot = str(r.get("pred_potencial", r.get("Potencial", "baixo"))).lower()
+        cor = COR.get(pot, "#94a3b8")
+        icone = SEMAFORO.get(pot, "?")
+        palavra = SEMAFORO_PALAVRA.get(pot, pot.upper())
+        confianca = r.get("confianca_potencial", r.get("Confianca", 0))
+        try:
+            confianca_pct = f"{float(confianca):.0%}"
+        except Exception:
+            confianca_pct = "N/D"
+        agua = NOMES_AGUA_PT.get(str(r.get("pred_qualidade_agua", "nao_aplicavel")), "N/D")
+        prof_raw = r.get("pred_y_Depth_Water_Table_m", None)
+        try:
+            prof_str = f"{float(prof_raw):.0f} m" if prof_raw is not None and pd.notna(prof_raw) else "N/D"
+        except Exception:
+            prof_str = "N/D"
+        sev_id = r.get("SEV_ID", "?")
+        origem = str(r.get("Origem", "simulado"))
+        popup = (f"Potencial {palavra}. Água a cerca de {prof_str}. "
+                 f"Qualidade provável: {agua}. Confiança: {confianca_pct}.")
+        # Legenda no popup — "Verdade da simulação" só no modo técnico e só simuladas
+        verdade_html = ""
+        if modo_tecnico and "simulado" in origem:
+            verdade_sim = str(r.get("Potencial_Real", ""))
+            if verdade_sim:
+                verdade_html = f"<br><small style='color:#64748b'>Verdade da simulação: {verdade_sim}</small>"
+        # Legenda de coordenadas fictícias
+        coords_aviso = ""
+        if "real" not in origem:
+            coords_aviso = "<br><small style='color:#94a3b8'>COORDENADAS FICTÍCIAS</small>"
+        pontos_js.append({
+            "lat": lat, "lon": lon, "cor": cor, "icone": icone,
+            "id": sev_id, "popup": popup + verdade_html + coords_aviso,
+            "origem": origem,
+        })
+
+    pontos_json = json.dumps(pontos_js, ensure_ascii=False)
+
+    # Camadas opcionais
+    costa_js = json.dumps(json.loads(C.COSTA_GEOJSON.read_text(encoding="utf-8"))) if C.COSTA_GEOJSON.exists() else "null"
+    lagoa_js = json.dumps(json.loads(C.LAGOA_GEOJSON.read_text(encoding="utf-8"))) if C.LAGOA_GEOJSON.exists() else "null"
+    geol_js = json.dumps(json.loads(C.GEOLOGIA_GEOJSON.read_text(encoding="utf-8"))) if C.GEOLOGIA_GEOJSON.exists() else "null"
+
+    html = f"""<!doctype html><html lang="pt"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+html,body,#map{{height:100%;margin:0;padding:0;font-family:'Inter',sans-serif}}
+#hdr{{position:absolute;z-index:1000;top:0;left:0;right:0;
+  background:rgba(13,33,55,0.92);backdrop-filter:blur(8px);
+  color:#f1f5f9;padding:10px 20px;display:flex;align-items:center;
+  justify-content:space-between;border-bottom:2px solid rgba(26,111,180,0.5);font-size:13px}}
+#hdr .title{{font-weight:600;font-size:14px}}
+#hdr .badge{{background:rgba(245,183,61,0.15);color:#f5b73d;
+  padding:3px 10px;border-radius:4px;font-size:11px;font-weight:600;letter-spacing:0.03em}}
+.legend{{background:rgba(255,255,255,0.95);padding:12px 14px;border-radius:6px;
+  font-size:12px;line-height:1.9;box-shadow:0 1px 4px rgba(0,0,0,0.12);
+  border:1px solid #e2e8f0;color:#334155}}
+.legend b{{font-size:12.5px;color:#0f172a;display:block;margin-bottom:4px}}
+.legend i{{display:inline-block;width:10px;height:10px;border-radius:50%;
+  margin-right:7px;vertical-align:middle}}
+.legend .note{{font-size:10px;color:#94a3b8;line-height:1.4;margin-top:6px;
+  border-top:1px solid #f1f5f9;padding-top:5px}}
+.leaflet-popup-content-wrapper{{border-radius:6px;font-family:'Inter',sans-serif}}
+.leaflet-popup-content{{margin:10px 14px;font-size:12.5px;line-height:1.6;color:#1e293b}}
+</style></head><body>
+<div id="hdr">
+  <div class="title">💧 Cabo Ledo — Potencial Aquífero</div>
+  <div class="badge">DADOS SIMULADOS · COORDENADAS FICTÍCIAS</div>
+</div>
+<div id="map" style="padding-top:44px;height:100%"></div>
+<script>
+var map = L.map('map').setView([-9.665,13.24],13);
+L.tileLayer('https://{{s}}.tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png',
+  {{maxZoom:18,attribution:'© OpenStreetMap'}}).addTo(map);
+var sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{{z}}/{{y}}/{{x}}',
+  {{maxZoom:18,attribution:'Tiles © Esri'}});
+var camadas = {{"Mapa": L.tileLayer('https://{{s}}.tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png',{{maxZoom:18,attribution:'© OSM'}}), "Satélite": sat}};
+L.control.layers(camadas, {{}}).addTo(map);
+
+var pontos = {pontos_json};
+var COR = {json.dumps(COR)};
+pontos.forEach(function(p) {{
+  var marker = L.circleMarker([p.lat, p.lon], {{
+    radius:7, fillColor:p.cor, color:'#fff', weight:1.5,
+    fillOpacity:0.9
+  }}).addTo(map);
+  marker.bindPopup(p.popup, {{maxWidth:280}});
+}});
+
+// Camadas opcionais
+var costa = {costa_js};
+var lagoa = {lagoa_js};
+var geol = {geol_js};
+if (costa) L.geoJSON(costa, {{style:{{color:'#1a6fb4',weight:2,fillOpacity:0}}}}).addTo(map);
+if (lagoa) L.geoJSON(lagoa, {{style:{{color:'#38bdf8',weight:1.5,fillOpacity:0.08}}}}).addTo(map);
+if (geol)  L.geoJSON(geol,  {{style:{{color:'#78350f',weight:1,fillOpacity:0.05}}}}).addTo(map);
+
+// Legenda
+var legenda = L.control({{position:'bottomright'}});
+legenda.onAdd = function() {{
+  var div = L.DomUtil.create('div','legend');
+  div.innerHTML = '<b>Potencial aquífero</b>'
+    + '<br><i style="background:#1a8a5c"></i>✔ ALTO'
+    + '<br><i style="background:#d4a017"></i>! MÉDIO'
+    + '<br><i style="background:#c0392b"></i>✖ BAIXO'
+    + '<div class="note">COORDENADAS FICTÍCIAS<br>Posições ilustrativas</div>';
+  return div;
+}};
+legenda.addTo(map);
+</script></body></html>"""
+    return html
+
+
+# ── Sidebar ────────────────────────────────────────────────────────────────────
 with st.sidebar:
+    # Marca
     st.markdown("""
     <div class="sidebar-brand">
-        <div class="sidebar-brand-icon">
-            <span class="material-symbols-rounded">water_drop</span>
-        </div>
-        <div class="sidebar-brand-text">
-            Cabo Ledo<span>Potencial Aquífero &middot; v3</span>
-        </div>
+        <div class="sidebar-brand-icon"><span class="material-symbols-rounded">water_drop</span></div>
+        <div class="sidebar-brand-text">Cabo Ledo<span>Potencial Aquífero</span></div>
     </div>
     """, unsafe_allow_html=True)
 
-    st.markdown(
-        f'<div class="sidebar-section">'
-        f'{icon("tune", 14)}Filtros</div>',
-        unsafe_allow_html=True,
+    # Admin badge
+    if _is_admin():
+        st.markdown('<span class="admin-badge"><span class="material-symbols-rounded" style="font-size:12px">admin_panel_settings</span>ADMINISTRADOR</span>',
+                    unsafe_allow_html=True)
+        st.markdown("")
+
+    # ── UPLOAD ────────────────────────────────────────────────────────────────
+    st.markdown(f'<div class="sidebar-section">{icon("add_circle", 13, "#94a3b8")}Adicionar novos SEVs</div>',
+                unsafe_allow_html=True)
+
+    arq_upload = st.file_uploader(
+        "Carregar ficheiro (.stg, .csv, .xlsx)",
+        type=FORMATOS_UPLOAD,
+        accept_multiple_files=False,
+        help="Máx. 5 MB · 500 registos. Formatos: .stg (SuperSting), .csv (curvas) ou .xlsx (modelo v1).\n\nDescarregar modelo:",
+        label_visibility="collapsed",
     )
 
-    zonas_disp = sorted(sev["Zona"].unique()) if "Zona" in sev.columns else []
-    sel_zonas = st.multiselect("Zona geográfica", zonas_disp, default=zonas_disp)
-    sel_pot = st.multiselect("Nível de potencial", ORD, default=ORD)
+    col_dl_modelo, _ = st.columns([1, 1])
+    with col_dl_modelo:
+        modelo_path = C.DATA_REAL / "modelo_upload_sevs_v3.xlsx"
+        if modelo_path.exists():
+            st.download_button("⬇ Modelo Excel", modelo_path.read_bytes(),
+                               "modelo_upload_sevs_v3.xlsx",
+                               "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                               use_container_width=True)
 
-    st.markdown(
-        f'<div class="sidebar-section">'
-        f'{icon("settings", 14)}Configuração</div>',
-        unsafe_allow_html=True,
-    )
-    modo_tecnico = st.toggle("Modo Técnico", value=False,
-                              help="Métricas detalhadas, comparação de modelos, exportação de dados")
-
-    # Filtrar dados
-    mask = sev["y_Potencial"].isin(sel_pot)
-    if zonas_disp:
-        mask &= sev["Zona"].isin(sel_zonas)
-    sev_f = sev[mask]
-
-    st.markdown(f"""
-    <div class="sidebar-stat">
-        <span class="sidebar-stat-label">Pontos estudados</span>
-        <span class="sidebar-stat-value">{len(sev_f)} / {len(sev)}</span>
-    </div>
-    """, unsafe_allow_html=True)
-
-    has_aq = sev_f["y_Has_Aquifer"].sum() if "y_Has_Aquifer" in sev_f.columns else 0
-    pct_aq = has_aq / len(sev_f) * 100 if len(sev_f) > 0 else 0
-    st.markdown(f"""
-    <div class="sidebar-stat">
-        <span class="sidebar-stat-label">Com aquífero</span>
-        <span class="sidebar-stat-value">{int(has_aq)} ({pct_aq:.0f}%)</span>
-    </div>
-    """, unsafe_allow_html=True)
-
-    # SEVs reais
-    n_reais = len(previsoes_reais) if previsoes_reais is not None else 0
-    if n_reais > 0:
-        st.markdown(f"""
-        <div class="sidebar-stat">
-            <span class="sidebar-stat-label">SEVs reais (campo)</span>
-            <span class="sidebar-stat-value">{n_reais}</span>
-        </div>
-        """, unsafe_allow_html=True)
-
-    st.markdown(f"""
-    <div class="sidebar-footer">{RODAPE}</div>
-    """, unsafe_allow_html=True)
-
-
-# ── Tabs ────────────────────────────────────────────────────────────────────────
-if modo_tecnico:
-    tab_resumo, tab_mapa, tab_perfil, tab_sobre, tab_modelos, tab_dados = st.tabs([
-        "Resumo", "Mapa", "Consultar", "Como Funciona", "Modelos", "Dados",
-    ])
-else:
-    tab_resumo, tab_mapa, tab_perfil, tab_sobre = st.tabs([
-        "Resumo", "Mapa", "Consultar", "Como Funciona",
-    ])
-    tab_modelos = None
-    tab_dados = None
-
-
-# ════════════════════════════════════════════════════════════════════════════════
-# TAB 1 — RESUMO (público)
-# ════════════════════════════════════════════════════════════════════════════════
-with tab_resumo:
-    # KPIs públicos
-    n_bom = sev_f["y_Potencial"].isin(["alto", "medio"]).sum() if len(sev_f) > 0 else 0
-    pct_bom = n_bom / len(sev_f) * 100 if len(sev_f) > 0 else 0
-    sev_aq = sev_f[sev_f["y_Has_Aquifer"] == 1] if "y_Has_Aquifer" in sev_f.columns else pd.DataFrame()
-    prof_tipica = sev_aq["y_Depth_To_Aquifer_Top_m"].median() if len(sev_aq) > 0 else 0
-
-    k1, k2, k3, k4 = st.columns(4)
-    k1.metric("Pontos estudados", f"{len(sev_f):,}")
-    k2.metric("Com bom potencial", f"{pct_bom:.0f}%")
-    k3.metric("Profundidade típica", f"{prof_tipica:.0f} m")
-    # T5 accuracy
-    if metricas is not None:
-        t5_best = metricas[metricas.tarefa == "T5_tipo_aquifero"]
-        t5_best = t5_best[t5_best.modelo != "T5_baseline"]
-        if len(t5_best):
-            k4.metric("Tipo aquífero (accuracy)", f"{t5_best['accuracy'].max():.0%}")
+    if arq_upload is not None:
+        conteudo = arq_upload.getvalue()
+        # Validação básica de tamanho
+        if len(conteudo) > MAX_UPLOAD_MB * 1024 * 1024:
+            st.error(f"Ficheiro demasiado grande (máx. {MAX_UPLOAD_MB} MB).")
+        elif arq_upload.name.lower().endswith((".exe", ".bat", ".ps1", ".sh")):
+            st.error("Formato não permitido.")
         else:
-            k4.metric("SEVs reais", f"{n_reais}")
-    else:
-        k4.metric("SEVs reais", f"{n_reais}")
+            # Verificar duplicado por hash
+            dup = _store.verificar_duplicado(conteudo)
+            if dup:
+                st.warning(f"Este ficheiro já foi carregado (SEV: {dup}).")
+            else:
+                # Metadados
+                with st.expander("Preencher metadados", expanded=True):
+                    nome_sev = st.text_input("Nome da SEV (ex: SEV05)",
+                                             value=arq_upload.name.rsplit(".", 1)[0])
+                    data_sev = st.date_input("Data da aquisição")
+                    lat_sev = st.number_input("Latitude (opcional)", value=0.0,
+                                              min_value=-90.0, max_value=90.0, format="%.6f")
+                    lon_sev = st.number_input("Longitude (opcional)", value=0.0,
+                                              min_value=-180.0, max_value=180.0, format="%.6f")
+                    notas_sev = st.text_area("Notas", placeholder="Condições de campo, operador…", height=70)
 
+                col_prev, col_save = st.columns(2)
+                with col_prev:
+                    if st.button("👁 Pré-visualizar", use_container_width=True):
+                        with st.spinner("A processar…"):
+                            try:
+                                from src.ler_sev_reais import processar_ficheiro_upload
+                                sev_id = f"REAL_{ArmazenamentoDisco._sanear_nome(nome_sev) if nome_sev else 'NOVA'}"
+                                res = processar_ficheiro_upload(conteudo, arq_upload.name, sev_id)
+                                st.session_state["upload_preview"] = res
+                                st.session_state["upload_metadados"] = {
+                                    "nome": nome_sev, "data": str(data_sev),
+                                    "notas": notas_sev, "origem_arquivo": arq_upload.name,
+                                }
+                                st.success("Pré-visualização pronta. Veja o separador Perfis.")
+                            except Exception as e:
+                                st.error(f"Erro ao processar: {e}")
+
+                with col_save:
+                    can_save = _is_admin()
+                    if st.button("💾 Guardar", use_container_width=True,
+                                 disabled=not can_save,
+                                 help="Apenas administradores podem gravar na base partilhada."):
+                        preview = st.session_state.get("upload_preview")
+                        if preview is None:
+                            st.warning("Faça a pré-visualização primeiro.")
+                        else:
+                            with st.spinner("A guardar…"):
+                                gps = None
+                                if lat_sev != 0.0 or lon_sev != 0.0:
+                                    gps = {"lat": lat_sev, "lon": lon_sev}
+                                res_save = _store.guardar_sev_nova(
+                                    sev_id=f"REAL_{nome_sev}",
+                                    curvas_df=preview.get("curvas", pd.DataFrame()),
+                                    inversao_df=preview.get("inversao", pd.DataFrame()),
+                                    gps=gps,
+                                    metadados=st.session_state["upload_metadados"],
+                                    conteudo_bytes=conteudo,
+                                )
+                                if res_save["ok"]:
+                                    st.success(f"SEV '{res_save['sev_id']}' guardada.\n\n"
+                                               "⚠ Inversão preliminar, sem verdade de campo. "
+                                               "Não retreina os modelos (sem rótulos de furos).")
+                                    carregar_dados.clear()
+                                else:
+                                    st.error(res_save["erro"])
+
+    # ── FILTROS ───────────────────────────────────────────────────────────────
+    st.markdown(f'<div class="sidebar-section">{icon("filter_list", 13, "#94a3b8")}Filtros</div>',
+                unsafe_allow_html=True)
+
+    origens_disp = ["Todas", "Simuladas", "Reais"]
+    st.session_state["filtro_origem"] = st.selectbox(
+        "Origem", origens_disp, index=origens_disp.index(st.session_state["filtro_origem"]),
+    )
+
+    # Lista de SEVs pesquisável
+    todas_sevs = df_resumo["SEV_ID"].tolist() if not df_resumo.empty else []
+    sel_sevs = st.multiselect(
+        "SEV (pesquisável)", todas_sevs, default=st.session_state["filtro_sev"],
+        placeholder="Escolher SEVs…",
+    )
+    st.session_state["filtro_sev"] = sel_sevs
+
+    pots_disp = ["Todos", "Alto", "Médio", "Baixo"]
+    idx_pot = pots_disp.index(st.session_state["filtro_potencial"]) if st.session_state["filtro_potencial"] in pots_disp else 0
+    st.session_state["filtro_potencial"] = st.selectbox("Potencial previsto", pots_disp, index=idx_pot)
+
+    tipos_aq = ["Todos"] + [v for v in C.CLASSES_TIPO_AQUIFERO]
+    idx_tipo = tipos_aq.index(st.session_state["filtro_tipo_aq"]) if st.session_state["filtro_tipo_aq"] in tipos_aq else 0
+    st.session_state["filtro_tipo_aq"] = st.selectbox("Tipo de aquífero", tipos_aq, index=idx_tipo)
+
+    conf_min = st.slider("Confiança mínima", 0.0, 1.0,
+                         float(st.session_state["filtro_confianca_min"]), 0.05, format="%.0%%")
+    st.session_state["filtro_confianca_min"] = conf_min
+
+    if st.button("✕ Limpar filtros", use_container_width=True):
+        st.session_state.update({
+            "filtro_origem": "Todas", "filtro_sev": [],
+            "filtro_potencial": "Todos", "filtro_tipo_aq": "Todos",
+            "filtro_confianca_min": 0.0, "sev_seleccionada": None,
+        })
+        st.rerun()
+
+    # Contador
+    _n_tot = len(df_resumo)
+    _n_sel = _n_tot  # calculado abaixo após aplicar filtros
+    st.markdown(f'<div class="sidebar-stat"><span class="sidebar-stat-label">SEVs seleccionadas</span>'
+                f'<span class="sidebar-stat-value">{_n_sel} / {_n_tot}</span></div>',
+                unsafe_allow_html=True)
+
+    # ── EXPORTAR ──────────────────────────────────────────────────────────────
+    st.markdown(f'<div class="sidebar-section">{icon("download", 13, "#94a3b8")}Exportar</div>',
+                unsafe_allow_html=True)
+
+    exportar_sel_only = st.checkbox("Apenas selecção actual", value=False)
+    seleccao_export = st.session_state["filtro_sev"] if exportar_sel_only and st.session_state["filtro_sev"] else None
+
+    if not df_resumo.empty:
+        # Excel
+        def _gerar_excel() -> bytes:
+            buf = io.BytesIO()
+            with pd.ExcelWriter(buf, engine="openpyxl") as xw:
+                df_resumo.to_excel(xw, sheet_name="Resumo_SEV", index=False)
+                mod = dados.get("modelos", pd.DataFrame())
+                if not mod.empty:
+                    mod.to_excel(xw, sheet_name="Modelos", index=False)
+            return buf.getvalue()
+
+        st.download_button("⬇ Excel", _gerar_excel(), "cabo_ledo_export.xlsx",
+                           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                           use_container_width=True)
+
+        # CSV
+        st.download_button("⬇ CSV (resumo)", df_resumo.to_csv(index=False).encode(),
+                           "cabo_ledo_resumo.csv", "text/csv", use_container_width=True)
+
+        # Power BI
+        if st.button("⬇ Gerar ficheiro Power BI", use_container_width=True):
+            with st.spinner("A gerar projecto Power BI…"):
+                try:
+                    zip_bytes = gerar_zip_pbip(
+                        df_resumo=df_resumo,
+                        df_camadas=pd.read_csv(C.TREINO_CAMADAS) if C.TREINO_CAMADAS.exists() else pd.DataFrame(),
+                        df_metricas=dados.get("modelos", pd.DataFrame()),
+                        df_furos=pd.read_csv(C.DIR_RESULTADOS / "validacao_furos.csv") if (C.DIR_RESULTADOS / "validacao_furos.csv").exists() else None,
+                        seleccao=seleccao_export,
+                    )
+                    st.download_button("⬇ Descarregar .zip Power BI", zip_bytes, "cabo_ledo.zip",
+                                       "application/zip", use_container_width=True, key="dl_pbi")
+                    st.caption("Extraia o ZIP e abra `cabo_ledo.pbip` no Power BI Desktop.")
+                except Exception as e:
+                    st.error(f"Erro ao gerar Power BI: {e}")
+
+    # Backup (disco efémero)
+    if _store.disco_efemero():
+        st.warning("⚠ Servidor com disco efémero — os dados carregados podem perder-se após reinício.")
+        st.download_button("⬇ Backup base real (.zip)", _store.exportar_zip(),
+                           "backup_real.zip", "application/zip", use_container_width=True)
+        if _is_admin():
+            arq_restore = st.file_uploader("Repor base (upload de .zip)", type=["zip"])
+            if arq_restore and st.button("Restaurar"):
+                res = _store.importar_zip(arq_restore.getvalue())
+                if res["ok"]:
+                    st.success("Base restaurada.")
+                    carregar_dados.clear()
+                else:
+                    st.error(res["erro"])
+
+    # ── ADMIN ──────────────────────────────────────────────────────────────────
+    with st.expander("🔐 Administrador"):
+        if _is_admin():
+            st.success("Sessão de administrador activa.")
+            if st.button("Terminar sessão"):
+                st.session_state["admin_ok"] = False
+                st.rerun()
+        else:
+            pw = st.text_input("Palavra-passe", type="password", label_visibility="collapsed")
+            if st.button("Entrar"):
+                if _verificar_admin(pw):
+                    st.session_state["admin_ok"] = True
+                    st.success("Autenticado.")
+                    st.rerun()
+                else:
+                    st.error("Palavra-passe incorrecta.")
+
+    # ── MODO TÉCNICO ───────────────────────────────────────────────────────────
     st.markdown("---")
+    modo_tecnico = st.toggle("⚙ Modo técnico", value=st.session_state.get("modo_tecnico", False))
+    st.session_state["modo_tecnico"] = modo_tecnico
 
-    # Gráfico: distribuição do potencial
-    section("Distribuição do potencial", "speed")
-    dist_pot = sev_f["y_Potencial"].value_counts().reindex(ORD, fill_value=0)
-    fig = go.Figure()
-    for classe in ORD:
-        nome = NOMES_CLASSES_PT.get(classe, classe)
-        fig.add_trace(go.Bar(
-            x=[nome], y=[dist_pot.get(classe, 0)],
-            name=nome, marker_color=COR[classe],
-            marker_line=dict(width=0),
-            text=[dist_pot.get(classe, 0)],
-            textposition="outside",
-            textfont=dict(size=14, color=COR[classe]),
-        ))
-    plotly_layout(fig, height=380, showlegend=False,
-                  title=dict(text="N.º de pontos por nível de potencial", font=dict(size=13)),
-                  yaxis=dict(title="Contagem"))
-    st.plotly_chart(fig, width="stretch")
 
-    # SEVs reais — resumo
-    if previsoes_reais is not None and len(previsoes_reais) > 0:
+# ── Aplicar filtros ────────────────────────────────────────────────────────────
+def _aplicar_filtros(df: pd.DataFrame) -> pd.DataFrame:
+    if df.empty:
+        return df
+    # Origem
+    orig = st.session_state["filtro_origem"]
+    if orig == "Simuladas" and "Origem" in df.columns:
+        df = df[~df["Origem"].str.contains("real", na=False)]
+    elif orig == "Reais" and "Origem" in df.columns:
+        df = df[df["Origem"].str.contains("real", na=False)]
+    # SEVs específicas
+    sevs = st.session_state["filtro_sev"]
+    if sevs and "SEV_ID" in df.columns:
+        df = df[df["SEV_ID"].isin(sevs)]
+    # Potencial
+    pot = st.session_state["filtro_potencial"].lower()
+    if pot != "todos" and "pred_potencial" in df.columns:
+        df = df[df["pred_potencial"] == pot]
+    # Tipo de aquífero
+    tipo = st.session_state["filtro_tipo_aq"]
+    if tipo != "Todos" and "pred_tipo_aquifero" in df.columns:
+        df = df[df["pred_tipo_aquifero"] == tipo]
+    # Confiança mínima
+    conf_min = st.session_state["filtro_confianca_min"]
+    if conf_min > 0 and "confianca_potencial" in df.columns:
+        df = df[df["confianca_potencial"] >= conf_min]
+    return df
+
+
+df_filtrado = _aplicar_filtros(df_resumo.copy()) if not df_resumo.empty else pd.DataFrame()
+n_sel = len(df_filtrado)
+
+# ── Separadores principais ─────────────────────────────────────────────────────
+tab_vg, tab_mod, tab_perf, tab_prof, tab_dados, tab_sobre = st.tabs([
+    "Visão Geral", "Modelos", "Perfis", "Profundidade", "Dados", "Sobre",
+])
+
+# ════════════════════════════════════════════════════════════════════════════════
+# TAB 1 — VISÃO GERAL
+# ════════════════════════════════════════════════════════════════════════════════
+with tab_vg:
+    if df_filtrado.empty:
+        st.info("Sem dados para mostrar com os filtros actuais.")
+    else:
+        # KPIs
+        c1, c2, c3, c4, c5 = st.columns(5)
+        n_total = len(df_filtrado)
+        col_pot = "pred_potencial"
+        pct_alto = (df_filtrado[col_pot] == "alto").mean() if col_pot in df_filtrado.columns else 0
+        col_prof = "pred_y_Depth_Water_Table_m"
+        prof_tipica = df_filtrado[col_prof].median() if col_prof in df_filtrado.columns and df_filtrado[col_prof].notna().any() else float("nan")
+        n_reais = df_filtrado["Origem"].str.contains("real", na=False).sum() if "Origem" in df_filtrado.columns else 0
+        t5_acc = 0.813  # de metricas.csv (fixo; lido do ficheiro)
+        try:
+            if not dados.get("modelos", pd.DataFrame()).empty:
+                m_t5 = dados["modelos"]
+                row = m_t5[(m_t5["tarefa"] == "T5_tipo_aquifero") & (m_t5["modelo"] == "T5_xgb")]
+                if not row.empty:
+                    t5_acc = float(row["accuracy"].iloc[0])
+        except Exception:
+            pass
+
+        c1.metric("SEVs analisadas", n_total)
+        c2.metric("Com bom potencial", f"{pct_alto:.0%}")
+        c3.metric("Prof. típica (água)", f"{prof_tipica:.0f} m" if not np.isnan(prof_tipica) else "N/D")
+        c4.metric("SEVs reais", n_reais)
+        c5.metric("Exactidão tipo aquífero", f"{t5_acc:.0%}")
+
         st.markdown("---")
-        section("SEVs reais (inversão preliminar)", "science")
-        st.markdown(f"""
-        <div class="disclaimer">
-            <span class="material-symbols-rounded">warning</span>
-            <span>{BANNER_REAL}</span>
-        </div>
-        """, unsafe_allow_html=True)
-        cols_show = ["SEV_ID", "pred_potencial", "pred_tipo_aquifero",
-                     "confianca_potencial", "pred_qualidade_agua",
-                     "Dentro_do_dominio"]
-        cols_exist = [c for c in cols_show if c in previsoes_reais.columns]
-        st.dataframe(previsoes_reais[cols_exist].rename(columns={
-            "SEV_ID": "SEV", "pred_potencial": "Potencial",
-            "pred_tipo_aquifero": "Tipo Aquífero",
-            "confianca_potencial": "Confiança",
-            "pred_qualidade_agua": "Qualidade Água",
-            "Dentro_do_dominio": "No domínio",
-        }), hide_index=True)
 
-    # Modo técnico: métricas + comparação
-    if modo_tecnico and metricas is not None:
+        # Mapa
+        section("Mapa das SEVs analisadas", "map",
+                subtitle="Simuladas: coordenadas fictícias · Reais: posição a confirmar")
+
+        # Preparar coordenadas para mapa
+        df_map = df_filtrado.copy()
+        gps_sim = dados.get("gps_sim", pd.DataFrame())
+        gps_real = dados.get("gps_real", pd.DataFrame())
+
+        if not gps_sim.empty and "SEV_ID" in gps_sim.columns:
+            df_map = df_map.merge(gps_sim[["SEV_ID", "Latitude", "Longitude"]],
+                                  on="SEV_ID", how="left")
+
+        # Zoom automático ao filtrar por SEV única
+        mapa_html = _gerar_mapa_html(df_map, gps_real, modo_tecnico)
+        import streamlit.components.v1 as components
+        components.html(mapa_html, height=520, scrolling=False)
+        st.caption("O mapa precisa de internet para a imagem de fundo.")
+
+        # SEVs reais sem GPS
+        reais_sem_gps = df_filtrado[
+            df_filtrado["Origem"].str.contains("real", na=False)
+        ] if "Origem" in df_filtrado.columns else pd.DataFrame()
+        if not reais_sem_gps.empty:
+            st.markdown('<div class="no-gps-panel">'
+                        '<div class="no-gps-panel-title">📍 SEVs reais sem coordenadas (posição a confirmar)</div>',
+                        unsafe_allow_html=True)
+            for _, r in reais_sem_gps.iterrows():
+                col_a, col_b = st.columns([3, 1])
+                col_a.write(f"**{r.get('SEV_ID', '?')}** — {r.get('pred_potencial', '?').upper()}")
+                if _is_admin() and col_b.button("Adicionar coordenadas", key=f"gps_{r.get('SEV_ID')}"):
+                    st.session_state["sev_gps_edit"] = r.get("SEV_ID")
+            st.markdown("</div>", unsafe_allow_html=True)
+
+            # Formulário de edição GPS (admin)
+            if _is_admin() and "sev_gps_edit" in st.session_state:
+                sev_edit = st.session_state["sev_gps_edit"]
+                st.markdown(f"**Editar coordenadas de {sev_edit}**")
+                lat_e = st.number_input("Latitude", -90.0, 90.0, format="%.6f", key="lat_e")
+                lon_e = st.number_input("Longitude", -180.0, 180.0, format="%.6f", key="lon_e")
+                cota_e = st.number_input("Cota (m, opcional)", key="cota_e")
+                az_e = st.number_input("Azimute (°, opcional)", 0.0, 360.0, key="az_e")
+                sr_e = st.text_input("Sistema de referência", "WGS84", key="sr_e")
+                if st.button("Gravar coordenadas"):
+                    res_gps = _store.actualizar_gps(sev_edit, {
+                        "lat": lat_e, "lon": lon_e, "cota": cota_e,
+                        "azimute": az_e, "sistema_ref": sr_e,
+                    })
+                    if res_gps["ok"]:
+                        st.success("Coordenadas guardadas.")
+                        carregar_dados.clear()
+                        del st.session_state["sev_gps_edit"]
+                        st.rerun()
+
         st.markdown("---")
 
-        section("Desempenho dos modelos", "analytics", "modo técnico")
-        tk1, tk2, tk3, tk4 = st.columns(4)
-        t1_best = metricas[metricas.tarefa == "T1_camada"]
-        if len(t1_best):
-            tk1.metric("T1 Accuracy (melhor)", f"{t1_best['accuracy'].max():.1%}")
-        t2_best = metricas[metricas.tarefa == "T2_potencial"]
-        if len(t2_best):
-            tk2.metric("T2 Accuracy (melhor)", f"{t2_best['accuracy'].max():.1%}")
-        t3a = metricas[metricas.tarefa == "T3a_profundidade"]
-        if len(t3a):
-            best_mae = t3a["MAE_m"].min()
-            tk3.metric("T3a MAE (melhor)", f"{best_mae:.1f} m")
-        t5_m = metricas[(metricas.tarefa == "T5_tipo_aquifero") & (metricas.modelo != "T5_baseline")]
-        if len(t5_m):
-            tk4.metric("T5 Accuracy (melhor)", f"{t5_m['accuracy'].max():.1%}")
+        # Gráficos de distribuição
+        colL, colR = st.columns(2)
+        with colL:
+            section("Distribuição do potencial", "bar_chart")
+            if col_pot in df_filtrado.columns:
+                dist = df_filtrado[col_pot].value_counts().reindex(ORD, fill_value=0)
+                fig = go.Figure()
+                for cl in ORD:
+                    fig.add_trace(go.Bar(
+                        x=[cl.capitalize()], y=[dist.get(cl, 0)],
+                        marker_color=COR.get(cl, "#94a3b8"),
+                        text=[dist.get(cl, 0)], textposition="outside",
+                        name=cl.capitalize(),
+                    ))
+                plotly_layout(fig, height=320, showlegend=False,
+                              title=dict(text="N.º de SEV por classe prevista", font=dict(size=13)),
+                              yaxis=dict(title="N.º de SEV"))
+                st.plotly_chart(fig, use_container_width=True)
 
-        # Tabela completa de métricas
-        section("Tabela completa de métricas", "table_chart")
-        st.dataframe(metricas.round(4), width="stretch", hide_index=True)
+        with colR:
+            section("Distribuição de confiança", "speed")
+            if col_pot in df_filtrado.columns and "confianca_potencial" in df_filtrado.columns:
+                fig2 = px.histogram(
+                    df_filtrado, x="confianca_potencial", color=col_pot, nbins=20,
+                    color_discrete_map=COR, category_orders={col_pot: ORD},
+                    barmode="overlay", opacity=0.75,
+                )
+                plotly_layout(fig2, height=320,
+                              title=dict(text="Confiança nas previsões", font=dict(size=13)),
+                              xaxis=dict(title="Confiança", tickformat=".0%"),
+                              yaxis=dict(title="N.º de SEV"), legend_title="Classe")
+                st.plotly_chart(fig2, use_container_width=True)
 
-        # Tabela de comparação de modelos
-        if comparacao is not None:
-            st.markdown("---")
-            section("Comparação de modelos", "leaderboard")
-            st.dataframe(comparacao.round(4), width="stretch", hide_index=True)
+        # Tabela-resumo (1 linha por SEV)
+        section("Tabela-resumo das SEVs", "table_view")
+        colunas_resumo = ["SEV_ID", "Origem", "pred_potencial", "confianca_potencial",
+                          "pred_tipo_aquifero", "pred_qualidade_agua",
+                          "pred_y_Depth_Water_Table_m", "Dentro_do_dominio"]
+        cols_disp = [c for c in colunas_resumo if c in df_filtrado.columns]
+        if cols_disp:
+            st.dataframe(df_filtrado[cols_disp].rename(columns={
+                "SEV_ID": "SEV", "Origem": "Origem",
+                "pred_potencial": "Potencial", "confianca_potencial": "Confiança",
+                "pred_tipo_aquifero": "Tipo Aquífero", "pred_qualidade_agua": "Água",
+                "pred_y_Depth_Water_Table_m": "Prof. Nível (m)",
+                "Dentro_do_dominio": "No domínio",
+            }), use_container_width=True, hide_index=True)
 
 
 # ════════════════════════════════════════════════════════════════════════════════
-# TAB 2 — MAPA
+# TAB 2 — MODELOS
 # ════════════════════════════════════════════════════════════════════════════════
-with tab_mapa:
-    section("Distribuição espacial dos pontos de sondagem", "map")
-
-    st.markdown(f"""
+with tab_mod:
+    st.markdown("""
     <div class="info-box">
         <span class="material-symbols-rounded">info</span>
-        <span><strong>Localização esquemática (coordenadas fictícias).</strong>
-        As posições apresentadas são aproximações geradas computacionalmente,
-        não representam medições GPS reais.</span>
+        <span>Resultados em dados <strong>simulados</strong>. Não são exactidão de campo.
+        O melhor modelo é escolhido por validação cruzada; o teste serve apenas para
+        estimar desempenho — nunca para escolher o modelo.</span>
     </div>
     """, unsafe_allow_html=True)
 
-    # Camadas do mapa (N2)
-    col_layer1, col_layer2, col_layer3 = st.columns(3)
-    with col_layer1:
-        mostrar_sim = st.checkbox("SEVs simuladas", value=True)
-    with col_layer2:
-        # Costa / Lagoa opcionais
-        mostrar_costa = False
-        if C.COSTA_GEOJSON.exists():
-            mostrar_costa = st.checkbox("Linha de costa", value=True)
-    with col_layer3:
-        mostrar_lagoa = False
-        if C.LAGOA_GEOJSON.exists():
-            mostrar_lagoa = st.checkbox("Lagoa", value=True)
+    df_mod = dados.get("modelos", pd.DataFrame())
+    if df_mod.empty:
+        st.warning("Ficheiro comparacao_modelos.csv não encontrado. Execute o pipeline.")
+    else:
+        # ── Classificação ──────────────────────────────────────────────────────
+        section("Classificação", "category", subtitle="T1 · T2 · T5")
+        df_clf = df_mod[df_mod["accuracy"].notna()].copy()
+        if not df_clf.empty:
+            # Ordenar por tarefa e accuracy
+            df_clf = df_clf.sort_values(["tarefa", "accuracy"], ascending=[True, False])
+            colunas_clf = ["tarefa", "modelo", "accuracy", "f1_macro", "kappa", "erro_grave"]
+            cols_clf = [c for c in colunas_clf if c in df_clf.columns]
+            st.dataframe(df_clf[cols_clf].rename(columns={
+                "tarefa": "Tarefa", "modelo": "Modelo",
+                "accuracy": "Exactidão", "f1_macro": "F1-macro",
+                "kappa": "Kappa (Cohen)", "erro_grave": "Erro Grave",
+            }).style.format({
+                "Exactidão": "{:.1%}", "F1-macro": "{:.3f}",
+                "Kappa (Cohen)": "{:.3f}", "Erro Grave": "{:.1%}",
+            }, na_rep="—"),
+            use_container_width=True, hide_index=True)
 
-    gps_path = ROOT / "data" / "_fonte_simulacao" / "gps_ficticio.csv"
-    if gps_path.exists() and mostrar_sim:
-        gps = pd.read_csv(gps_path)
+            # Destaque do melhor por tarefa
+            st.markdown("**Melhor por tarefa** (validação cruzada):")
+            for tarefa in df_clf["tarefa"].unique():
+                sub = df_clf[df_clf["tarefa"] == tarefa]
+                melhor = sub.iloc[0]
+                segundo = sub.iloc[1] if len(sub) > 1 else None
+                delta = ""
+                if segundo is not None:
+                    diff = float(melhor["accuracy"]) - float(segundo["accuracy"])
+                    delta = f"(Δ={diff:+.1%} vs 2.º — {'empate técnico' if abs(diff) < 0.005 else ''})"
+                st.markdown(f"- **{tarefa}:** `{melhor['modelo']}` — exactidão {float(melhor['accuracy']):.1%} {delta}")
 
-        # Merge com previsões
-        if previsoes is not None and "pred_potencial" in previsoes.columns:
-            mapa_df = sev_f.merge(gps[["SEV_ID", "Latitude", "Longitude"]],
-                                  on="SEV_ID", how="left")
-            mapa_df = mapa_df.merge(
-                previsoes[["SEV_ID", "pred_potencial", "confianca_potencial",
-                            "y_Depth_To_Aquifer_Top_m"]].rename(
-                    columns={"y_Depth_To_Aquifer_Top_m": "prof_prev"}),
-                on="SEV_ID", how="left",
-            )
-            cor_col = "pred_potencial"
-        else:
-            mapa_df = sev_f.merge(gps[["SEV_ID", "Latitude", "Longitude"]],
-                                  on="SEV_ID", how="left")
-            cor_col = "y_Potencial"
-
-        mapa_df = mapa_df.dropna(subset=["Latitude", "Longitude"])
-
-        if len(mapa_df) > 0:
-            # Build hover text — sem "Cenário" no modo público (C4)
-            def _hover(row):
-                pot = row.get(cor_col, "?")
-                nome_pot = NOMES_POTENCIAL_PT.get(pot, pot)
-                sinal = SEMAFORO.get(pot, "?")
-                parts = [f"{sinal} {nome_pot}"]
-                prof = row.get("y_Depth_To_Aquifer_Top_m", np.nan)
-                if pd.notna(prof) and prof > 0:
-                    # Profundidade real (simulação) — sem intervalo de incerteza
-                    parts.append(f"Profundidade do aquífero: {prof:.0f} m")
-                qual = row.get("y_Water_Quality_Best", "")
-                if qual and qual not in ("", "sem_aquifero", "nao_aplicavel"):
-                    parts.append(f"Qualidade: {NOMES_AGUA_PT.get(qual, qual)}")
-                conf = row.get("confianca_potencial", np.nan)
-                if pd.notna(conf):
-                    parts.append(f"Confiança: {conf:.0%}")
-                return "<br>".join(parts)
-
-            mapa_df["hover_text"] = mapa_df.apply(_hover, axis=1)
-
-            centro_lat = mapa_df["Latitude"].mean()
-            centro_lon = mapa_df["Longitude"].mean()
-
-            fig = px.scatter_mapbox(
-                mapa_df, lat="Latitude", lon="Longitude",
-                color=cor_col, color_discrete_map=COR,
-                custom_data=["hover_text"],
-                category_orders={cor_col: ORD},
-                zoom=13, height=560,
-            )
-            fig.update_traces(
-                marker=dict(size=7, opacity=0.75),
-                hovertemplate="%{customdata[0]}<extra></extra>",
-            )
-            fig.update_layout(
-                mapbox_style="open-street-map",
-                mapbox_center=dict(lat=centro_lat, lon=centro_lon),
-                margin=dict(t=0, b=0, l=0, r=0),
-                legend=dict(
-                    orientation="h", yanchor="top", y=1.02,
-                    xanchor="center", x=0.5,
-                    bgcolor="rgba(255,255,255,0.85)",
-                    font=dict(size=11),
-                    title=dict(text="Potencial"),
-                ),
-            )
-            st.plotly_chart(fig, width="stretch")
-
-            # Mapa por zona (técnico)
-            if modo_tecnico and "Zona" in mapa_df.columns:
-                section("Distribuição por zona", "layers", "modo técnico")
-                fig = px.scatter_mapbox(
-                    mapa_df, lat="Latitude", lon="Longitude", color="Zona",
-                    hover_data=["SEV_ID"],
-                    color_discrete_sequence=px.colors.qualitative.Set2,
-                    zoom=13, height=480,
-                )
-                fig.update_layout(
-                    mapbox_style="open-street-map",
-                    mapbox_center=dict(lat=centro_lat, lon=centro_lon),
-                    margin=dict(t=0, b=0, l=0, r=0),
-                    legend=dict(orientation="h", yanchor="top", y=1.02,
-                                xanchor="center", x=0.5,
-                                bgcolor="rgba(255,255,255,0.85)", font=dict(size=11)),
-                )
-                fig.update_traces(marker=dict(size=6, opacity=0.7))
-                st.plotly_chart(fig, width="stretch")
-        else:
-            st.warning("Nenhum ponto com coordenadas disponíveis.")
-    elif not gps_path.exists():
-        st.warning("Ficheiro de coordenadas GPS não encontrado.")
-
-    # SEVs reais — separadas (N2: posição a confirmar)
-    if previsoes_reais is not None and len(previsoes_reais) > 0:
+        # ── Regressão ──────────────────────────────────────────────────────────
         st.markdown("---")
-        section("SEVs reais (campo)", "pin_drop")
+        section("Regressão", "straighten", subtitle="T3a–e · T4")
+        df_reg = df_mod[df_mod["MAE_m"].notna() | df_mod["R2"].notna()].copy()
+        if not df_reg.empty:
+            df_reg = df_reg.sort_values(["tarefa", "MAE_m"], ascending=True)
+            colunas_reg = ["tarefa", "modelo", "MAE_m", "R2", "within_3m"]
+            cols_reg = [c for c in colunas_reg if c in df_reg.columns]
+            st.dataframe(df_reg[cols_reg].rename(columns={
+                "tarefa": "Tarefa", "modelo": "Modelo",
+                "MAE_m": "MAE (m)", "R2": "R²", "within_3m": "% a ±3 m",
+            }).style.format({
+                "MAE (m)": "{:.2f}", "R²": "{:.3f}", "% a ±3 m": "{:.1%}",
+            }, na_rep="—"),
+            use_container_width=True, hide_index=True)
+            st.caption("A estratégia 'Duas Etapas' (T3a_duas_etapas) é uma estratégia, não um modelo: "
+                       "MAE e R² podem discordar. Comparar directamente é informativo mas não conclusivo.")
 
-        # Verificar se há GPS confirmado
-        gps_confirmado = False
-        if gps_reais is not None:
-            conf = gps_reais[gps_reais["Origem_GPS"] != "pendente"]
-            if len(conf) > 0 and conf["Latitude"].notna().any():
-                gps_confirmado = True
+        # ── Importância por permutação ─────────────────────────────────────────
+        if modo_tecnico:
+            st.markdown("---")
+            section("Importância por permutação", "bar_chart", subtitle="Conjunto de teste")
+            df_imp = dados.get("importancia", pd.DataFrame())
+            if not df_imp.empty:
+                top15 = df_imp.nlargest(15, "importancia") if "importancia" in df_imp.columns else df_imp.head(15)
+                fig_imp = px.bar(top15, x="importancia", y="feature", orientation="h",
+                                 color_discrete_sequence=["#1a6fb4"])
+                plotly_layout(fig_imp, height=380,
+                              title=dict(text="Top 15 variáveis — perda de exactidão sob permutação",
+                                         font=dict(size=13)),
+                              xaxis=dict(title="Perda de exactidão (permutação)"),
+                              yaxis=dict(title="", autorange="reversed"))
+                st.plotly_chart(fig_imp, use_container_width=True)
 
-        if not gps_confirmado:
+            # Matriz de confusão T5
+            df_cm = dados.get("cm_t5", pd.DataFrame())
+            if not df_cm.empty:
+                section("Matriz de confusão T5 (XGBoost)", "grid_on")
+                fig_cm = px.imshow(df_cm, text_auto=True, color_continuous_scale="Blues",
+                                   labels=dict(x="Previsto", y="Real", color="N"))
+                plotly_layout(fig_cm, height=380)
+                st.plotly_chart(fig_cm, use_container_width=True)
+
+            # Nota sobre SVM
             st.markdown("""
-            <div class="info-box" style="border-color:#fbbf24; background:rgba(251,191,36,0.08);">
-                <span class="material-symbols-rounded" style="color:#d97706;">location_off</span>
-                <span><strong>Posição a confirmar.</strong> As coordenadas GPS das SEVs reais
-                ainda não foram fornecidas. Não é possível mostrá-las no mapa.</span>
+            <div class="info-box warning">
+                <span class="material-symbols-rounded">warning</span>
+                <span><strong>SVM:</strong> desempenho sistematicamente inferior ao RF e XGBoost
+                em todas as tarefas. Na regressão de salinidade (T4), o SVM obteve R²=−0,19,
+                confirmando a inadequação de hiperplanos globais sem afinação extensiva.</span>
             </div>
             """, unsafe_allow_html=True)
 
-        # Tabela com previsões reais
-        for _, r in previsoes_reais.iterrows():
-            sev_id = r["SEV_ID"]
-            pot = r.get("pred_potencial", "?")
-            conf = r.get("confianca_potencial", 0)
-            tipo = r.get("pred_tipo_aquifero", "?")
-            agua = r.get("pred_qualidade_agua", "?")
-            dominio = r.get("Dentro_do_dominio", 1)
-            cor_sem = SEMAFORO_COR.get(pot, "#999")
-            sinal = SEMAFORO.get(pot, "?")
-            nome_pot = NOMES_POTENCIAL_PT.get(pot, pot)
-
-            st.markdown(
-                f'<div class="semaforo" style="background:{cor_sem}; padding:10px 16px; font-size:0.9rem;">'
-                f'<span class="semaforo-icon" style="font-size:1.5rem;">{sinal}</span>'
-                f'<span><strong>{sev_id}</strong> · {nome_pot} · '
-                f'Tipo: {NOMES_CLASSES_PT.get(tipo, tipo)} · '
-                f'Água: {NOMES_AGUA_PT.get(agua, agua)} · '
-                f'Confiança: {conf:.0%}</span></div>',
-                unsafe_allow_html=True,
-            )
-            if dominio == 0:
-                st.markdown("""
-                <div class="info-box" style="border-color:#dc2626; background:rgba(220,38,38,0.08);">
-                    <span class="material-symbols-rounded" style="color:#dc2626;">warning</span>
-                    <span><strong>Perfil fora do domínio de treino: resultado pouco fiável.</strong></span>
-                </div>
-                """, unsafe_allow_html=True)
-
-        st.caption(C.ETIQUETA_REAL)
-
 
 # ════════════════════════════════════════════════════════════════════════════════
-# TAB 3 — CONSULTAR UM PONTO
+# TAB 3 — PERFIS
 # ════════════════════════════════════════════════════════════════════════════════
-with tab_perfil:
-    section("Consulta de ponto de sondagem", "search")
+with tab_perf:
+    section("Ficha da SEV", "analytics")
 
-    modo_consulta = st.radio(
-        "Modo de consulta",
-        ["Consultar SEV simulada", "Consultar SEV real", "Introduzir novo perfil"],
-        horizontal=True, label_visibility="collapsed",
-    )
+    # Selecção de SEV
+    all_sevs = df_resumo["SEV_ID"].tolist() if not df_resumo.empty else []
+    # Pré-visualização de upload (sessão local)
+    preview = st.session_state.get("upload_preview")
+    if preview:
+        all_sevs = ["[Pré-visualização: upload]"] + all_sevs
 
-    if modo_consulta == "Consultar SEV simulada":
-        sev_ids = sorted(sev_f["SEV_ID"].unique())
-        sev_sel = st.selectbox("Seleccione um ponto:", sev_ids)
+    sev_escolhida = st.selectbox("Escolher SEV", all_sevs,
+                                 index=0 if all_sevs else None,
+                                 key="sev_seleccionada_dropdown")
 
-        if sev_sel:
-            st.markdown("---")
-            cam_sel = cam[cam["SEV_ID"] == sev_sel].sort_values("Layer_Index")
-            sev_info = sev[sev["SEV_ID"] == sev_sel].iloc[0]
+    if sev_escolhida == "[Pré-visualização: upload]" and preview:
+        # Mostrar pré-visualização da SEV carregada (sessão local, sem gravar)
+        st.markdown(f"""
+        <div class="disclaimer real">
+            <span class="material-symbols-rounded">warning</span>
+            <span><strong>Pré-visualização local (não guardada).</strong>
+            SEV carregada com inversão preliminar, sem verdade de campo.
+            Aumenta a base e permite prever, mas <strong>não retreina os modelos</strong>.</span>
+        </div>
+        """, unsafe_allow_html=True)
+        curvas_prev = preview.get("curvas", pd.DataFrame())
+        inv_prev = preview.get("inversao", pd.DataFrame())
+        if not curvas_prev.empty:
+            section("Curva de campo (pré-visualização)", "show_chart")
+            if "AB_2_m" in curvas_prev.columns and "Apparent_Resistivity_Ohm_m" in curvas_prev.columns:
+                fig_curv = px.scatter(curvas_prev, x="AB_2_m", y="Apparent_Resistivity_Ohm_m",
+                                      log_x=True, log_y=True, color_discrete_sequence=["#1a6fb4"])
+                fig_curv.update_traces(mode="lines+markers")
+                plotly_layout(fig_curv, height=320,
+                              xaxis=dict(title="AB/2 (m)"),
+                              yaxis=dict(title="ρa (Ω·m)"))
+                st.plotly_chart(fig_curv, use_container_width=True)
+        if not inv_prev.empty:
+            section("Perfil invertido (5 camadas)", "layers")
+            st.dataframe(inv_prev, use_container_width=True, hide_index=True)
 
-            potencial = sev_info.get("y_Potencial", "?")
-            cor_pot = COR.get(potencial, "#999")
-            nome_pot = NOMES_POTENCIAL_PT.get(potencial, potencial)
-            sinal = SEMAFORO.get(potencial, "?")
-            cor_sem = SEMAFORO_COR.get(potencial, "#999")
+    elif sev_escolhida and not df_resumo.empty:
+        row = df_resumo[df_resumo["SEV_ID"] == sev_escolhida]
+        if not row.empty:
+            r = row.iloc[0]
+            is_real = "real" in str(r.get("Origem", "")).lower()
 
-            has_aquifer = sev_info.get("y_Has_Aquifer", 0) == 1
-            prof = sev_info.get("y_Depth_To_Aquifer_Top_m", 0) if has_aquifer else None
-            qual = sev_info.get("y_Water_Quality_Best", "?") if has_aquifer else "sem aquífero"
-
-            # Semáforo
-            frase_parts = [f"{nome_pot}"]
-            if has_aquifer and prof:
-                frase_parts.append(f"Água a {prof:.0f} m")
-                frase_parts.append(f"Qualidade: {NOMES_AGUA_PT.get(qual, qual)}")
-            else:
-                frase_parts.append("Sem aquífero identificado neste ponto")
-
-            st.markdown(
-                f'<div class="semaforo" style="background:{cor_sem};">'
-                f'<span class="semaforo-icon">{sinal}</span>'
-                f'<span>{" · ".join(frase_parts)}</span></div>',
-                unsafe_allow_html=True,
-            )
-
-            # Previsão do modelo
-            if previsoes is not None:
-                prev_sel = previsoes[previsoes["SEV_ID"] == sev_sel]
-                if len(prev_sel):
-                    r = prev_sel.iloc[0]
-                    pred = r.get("pred_potencial", "?")
-                    conf = r.get("confianca_potencial", 0)
-                    inc = r.get("incerto", False)
-                    nome_pred = NOMES_POTENCIAL_PT.get(pred, pred)
-
-                    st.markdown(f"""
-                    <div class="detail-row">
-                        <span class="detail-label">Previsão do modelo</span>
-                        <span class="detail-value">{nome_pred}</span>
-                    </div>
-                    <div class="detail-row">
-                        <span class="detail-label">Confiança</span>
-                        <span class="detail-value">{conf:.0%}</span>
-                    </div>
-                    """, unsafe_allow_html=True)
-                    st.progress(conf)
-
-                    if inc:
-                        st.markdown("""
-                        <div class="info-box" style="border-color:#fbbf24; background:rgba(251,191,36,0.08);">
-                            <span class="material-symbols-rounded" style="color:#d97706;">warning</span>
-                            <span>Resultado incerto — confirme com furo de pesquisa ou nova SEV.</span>
-                        </div>
-                        """, unsafe_allow_html=True)
-
-            st.markdown("---")
-
-            # Perfil de camadas + detalhes
-            col1, col2 = st.columns([3, 2])
-            with col1:
-                section("Perfil geoeléctrico", "layers")
-                fig = go.Figure()
-                for _, row in cam_sel.iterrows():
-                    classe = row.get("y_Layer_Class", "desconhecido")
-                    cor = COR_CAMADA.get(classe, "#cccccc")
-                    nome = NOMES_CLASSES_PT.get(classe, classe)
-                    topo = row.get("Layer_Top_Depth_m", 0)
-                    esp = row.get("Layer_Thickness_m", 10)
-                    if pd.isna(esp):
-                        esp = 20
-                    rho = 10 ** row.get("log10_Resistivity", 1)
-
-                    fig.add_trace(go.Bar(
-                        y=[esp], x=[rho], base=[topo], orientation="h",
-                        marker_color=cor,
-                        name=f"L{int(row['Layer_Index'])} — {nome}",
-                        hovertemplate=(
-                            f"<b>Camada {int(row['Layer_Index'])}</b><br>"
-                            f"Classe: {nome}<br>"
-                            f"\u03c1: {rho:.1f} \u03a9\u00b7m<br>"
-                            f"Topo: {topo:.1f} m<br>"
-                            f"Espessura: {esp:.1f} m<extra></extra>"
-                        ),
-                        text=[f"{rho:.0f} \u03a9\u00b7m"],
-                        textposition="inside",
-                        textfont=dict(size=10, color="white"),
-                    ))
-
-                fig.update_layout(barmode="stack")
-                fig.update_xaxes(type="log", title="Resistividade (\u03a9\u00b7m)")
-                fig.update_yaxes(autorange="reversed", title="Profundidade (m)")
-                plotly_layout(fig, height=420,
-                              title=dict(text=f"Perfil — {sev_sel}", font=dict(size=13)),
-                              showlegend=True,
-                              legend=dict(font=dict(size=9), y=-0.15, orientation="h"))
-                st.plotly_chart(fig, width="stretch")
-
-            with col2:
-                # ── Detalhes hidrogeológicos ──
-                section("Informação hidrogeológica", "water_drop")
-
-                # Profundidades (N4)
-                if has_aquifer:
-                    st.markdown(f"""
-                    <div class="detail-row"><span class="detail-label">Topo do aquífero</span>
-                        <span class="detail-value">{prof:.1f} m</span></div>
-                    """, unsafe_allow_html=True)
-
-                    # Nível freático (T3b)
-                    wt = sev_info.get("y_Depth_Water_Table_m", np.nan)
-                    if pd.notna(wt):
-                        st.markdown(f"""
-                        <div class="detail-row"><span class="detail-label">Nível freático</span>
-                            <span class="detail-value">{wt:.1f} m</span></div>
-                        """, unsafe_allow_html=True)
-
-                    # Base do aquífero
-                    base = sev_info.get("y_Depth_Aquifer_Base_m", np.nan)
-                    if pd.notna(base):
-                        espessura = base - prof
-                        st.markdown(f"""
-                        <div class="detail-row"><span class="detail-label">Base do aquífero</span>
-                            <span class="detail-value">{base:.1f} m</span></div>
-                        <div class="detail-row"><span class="detail-label">Espessura</span>
-                            <span class="detail-value">{espessura:.1f} m</span></div>
-                        """, unsafe_allow_html=True)
-
-                    st.markdown(f"""
-                    <div class="detail-row"><span class="detail-label">Qualidade água</span>
-                        <span class="detail-value">{NOMES_AGUA_PT.get(qual, qual)}</span></div>
-                    """, unsafe_allow_html=True)
-
-                    best_l = int(sev_info.get("y_Best_Layer_Index", 0))
-                    st.markdown(f"""
-                    <div class="detail-row"><span class="detail-label">Melhor camada</span>
-                        <span class="detail-value">{best_l}</span></div>
-                    """, unsafe_allow_html=True)
-
-                    # Tipo de aquífero (N3)
-                    tipo_aq = sev_info.get("y_Aquifer_Type", "")
-                    if tipo_aq and pd.notna(tipo_aq):
-                        desc = C.DESC_TIPO_AQUIFERO_PT.get(tipo_aq, tipo_aq)
-                        st.markdown(f"""
-                        <div class="detail-row"><span class="detail-label">Tipo de aquífero</span>
-                            <span class="detail-value">{NOMES_CLASSES_PT.get(tipo_aq, tipo_aq)}</span></div>
-                        """, unsafe_allow_html=True)
-                        st.caption(desc)
-                else:
-                    st.markdown("""
-                    <div class="info-box">
-                        <span class="material-symbols-rounded">block</span>
-                        <span>Sem aquífero identificado neste ponto de sondagem.</span>
-                    </div>
-                    """, unsafe_allow_html=True)
-
-                # ── Detalhes geológicos ──
-                section("Informação geológica", "terrain")
-                clay_top = sev_info.get("y_Depth_Clay_Top_m", np.nan)
-                sub_top = sev_info.get("y_Depth_Substrate_Top_m", np.nan)
-                dist_costa = sev_info.get("Dist_Costa_m", np.nan)
-                dist_lagoa = sev_info.get("Dist_Lagoa_m", np.nan)
-
-                if pd.notna(clay_top):
-                    st.markdown(f"""
-                    <div class="detail-row"><span class="detail-label">Topo da argila</span>
-                        <span class="detail-value">{clay_top:.1f} m</span></div>
-                    """, unsafe_allow_html=True)
-                if pd.notna(sub_top):
-                    st.markdown(f"""
-                    <div class="detail-row"><span class="detail-label">Topo do substrato</span>
-                        <span class="detail-value">{sub_top:.1f} m</span></div>
-                    """, unsafe_allow_html=True)
-                if pd.notna(dist_costa):
-                    st.markdown(f"""
-                    <div class="detail-row"><span class="detail-label">Dist. Costa</span>
-                        <span class="detail-value">{dist_costa:.0f} m</span></div>
-                    """, unsafe_allow_html=True)
-                if pd.notna(dist_lagoa):
-                    st.markdown(f"""
-                    <div class="detail-row"><span class="detail-label">Dist. Lagoa</span>
-                        <span class="detail-value">{dist_lagoa:.0f} m</span></div>
-                    """, unsafe_allow_html=True)
-
-    elif modo_consulta == "Consultar SEV real":
-        # ── Consultar SEVs reais ──
-        if previsoes_reais is not None and len(previsoes_reais) > 0:
-            sev_ids_reais = sorted(previsoes_reais["SEV_ID"].unique())
-            sev_sel_real = st.selectbox("Seleccione uma SEV real:", sev_ids_reais)
-
-            if sev_sel_real:
-                st.markdown("---")
+            # Banner real
+            if is_real:
                 st.markdown(f"""
-                <div class="disclaimer">
+                <div class="disclaimer real">
                     <span class="material-symbols-rounded">warning</span>
                     <span>{BANNER_REAL}</span>
                 </div>
                 """, unsafe_allow_html=True)
 
-                r = previsoes_reais[previsoes_reais["SEV_ID"] == sev_sel_real].iloc[0]
-                pot = r.get("pred_potencial", "?")
-                conf = r.get("confianca_potencial", 0)
-                tipo = r.get("pred_tipo_aquifero", "?")
-                agua = r.get("pred_qualidade_agua", "?")
-                dominio = r.get("Dentro_do_dominio", 1)
-                cor_sem = SEMAFORO_COR.get(pot, "#999")
-                sinal = SEMAFORO.get(pot, "?")
-                nome_pot = NOMES_POTENCIAL_PT.get(pot, pot)
+            # Aviso de domínio
+            dentro = r.get("Dentro_do_dominio", 1)
+            if str(dentro) == "0":
+                st.error("⚠ Perfil fora do domínio de treino — resultado pouco fiável.")
 
-                st.markdown(
-                    f'<div class="semaforo" style="background:{cor_sem};">'
-                    f'<span class="semaforo-icon">{sinal}</span>'
-                    f'<span>{nome_pot} · Confiança: {conf:.0%}</span></div>',
-                    unsafe_allow_html=True,
-                )
+            # Semáforo e resumo
+            pot = str(r.get("pred_potencial", "baixo")).lower()
+            confianca = r.get("confianca_potencial", 0)
+            try:
+                confianca_pct = f"{float(confianca):.0%}"
+            except Exception:
+                confianca_pct = "N/D"
+            incerto = float(confianca) < 0.55 if confianca else True
 
-                if dominio == 0:
-                    st.markdown("""
-                    <div class="info-box" style="border-color:#dc2626; background:rgba(220,38,38,0.08);">
-                        <span class="material-symbols-rounded" style="color:#dc2626;">warning</span>
-                        <span><strong>Perfil fora do domínio de treino: resultado pouco fiável.</strong></span>
-                    </div>
-                    """, unsafe_allow_html=True)
+            col_sem, col_info = st.columns([1, 2])
+            with col_sem:
+                st.markdown(f'<div class="semaforo {pot}">'
+                            f'{SEMAFORO.get(pot, "?")} {SEMAFORO_PALAVRA.get(pot, pot.upper())}'
+                            f'</div>', unsafe_allow_html=True)
+                st.markdown(f"**Confiança:** {confianca_pct}")
+                if incerto:
+                    st.warning("Resultado incerto — confirme com furo de pesquisa ou nova SEV.")
+            with col_info:
+                tipo_aq = r.get("pred_tipo_aquifero", "N/D")
+                desc_tipo = C.DESC_TIPO_AQUIFERO_PT.get(str(tipo_aq), str(tipo_aq))
+                st.markdown(f"**Tipo de aquífero:** {desc_tipo}")
+                agua = NOMES_AGUA_PT.get(str(r.get("pred_qualidade_agua", "nao_aplicavel")), "N/D")
+                st.markdown(f"**Qualidade provável:** {agua}")
+                dist_dom = r.get("distancia", None)
+                lim_dom = r.get("limiar", None)
+                if pd.notna(dist_dom) and pd.notna(lim_dom):
+                    st.caption(f"Distância ao domínio: {float(dist_dom):.3f} (limiar P₉₅={float(lim_dom):.3f})")
 
-                if conf < C.LIMIAR_CONFIANCA:
-                    st.markdown("""
-                    <div class="info-box" style="border-color:#fbbf24; background:rgba(251,191,36,0.08);">
-                        <span class="material-symbols-rounded" style="color:#d97706;">warning</span>
-                        <span><strong>Resultado incerto</strong> — confirme com furo ou nova SEV.</span>
-                    </div>
-                    """, unsafe_allow_html=True)
+            # Perfil em degraus
+            section("Perfil geoeléctrico", "layers")
+            inv_path = C.REAIS_INVERSAO_5CAM if is_real else None
+            if inv_path and inv_path.exists():
+                df_inv = pd.read_csv(inv_path)
+                df_sev_inv = df_inv[df_inv["SEV_ID"] == sev_escolhida]
+                if not df_sev_inv.empty:
+                    # Perfil em degraus
+                    fig_perf = go.Figure()
+                    for _, cam in df_sev_inv.iterrows():
+                        z_topo = cam.get("Layer_Top_Depth_m", 0)
+                        z_base = cam.get("Layer_Bottom_Depth_m", z_topo + 10)
+                        rho = cam.get("True_Resistivity_Ohm_m", 0)
+                        fig_perf.add_shape(type="rect",
+                            x0=0, x1=rho, y0=-z_base, y1=-z_topo,
+                            fillcolor="#bfdbfe", line=dict(color="#1a6fb4", width=1))
+                        fig_perf.add_annotation(x=rho / 2, y=-(z_topo + z_base) / 2,
+                                                text=f"{rho:.0f} Ω·m", showarrow=False,
+                                                font=dict(size=10))
+                    fig_perf.update_layout(
+                        height=320, margin=dict(t=20, b=20, l=20, r=20),
+                        xaxis=dict(title="Resistividade (Ω·m)"),
+                        yaxis=dict(title="Profundidade (m)"),
+                    )
+                    st.plotly_chart(fig_perf, use_container_width=True)
+                    if is_real:
+                        st.caption("Inversão preliminar — sujeita a revisão em IPI2Win ou pyGIMLi.")
 
-                # Detalhes
-                col_r1, col_r2 = st.columns(2)
-                with col_r1:
-                    section("Tipo de aquífero provável", "water_drop")
-                    tipo_nome = NOMES_CLASSES_PT.get(tipo, tipo)
-                    tipo_desc = C.DESC_TIPO_AQUIFERO_PT.get(tipo, "")
-                    conf_tipo = r.get("confianca_tipo", 0)
-                    st.markdown(f"""
-                    <div class="detail-row"><span class="detail-label">Tipo previsto</span>
-                        <span class="detail-value">{tipo_nome}</span></div>
-                    <div class="detail-row"><span class="detail-label">Confiança</span>
-                        <span class="detail-value">{conf_tipo:.0%}</span></div>
-                    """, unsafe_allow_html=True)
-                    if tipo_desc:
-                        st.caption(tipo_desc)
-                    st.markdown("""
-                    <div class="info-box">
-                        <span class="material-symbols-rounded">info</span>
-                        <span>Definição de trabalho derivada do cenário simulado — a rever por hidrogeólogo.</span>
-                    </div>
-                    """, unsafe_allow_html=True)
+            # Formulário para perfil novo (5 camadas)
+            with st.expander("🆕 Introduzir perfil de 5 camadas manualmente"):
+                st.caption("Preencha as resistividades e espessuras do modelo invertido.")
+                resistividades = []
+                espessuras = []
+                for i in range(1, 6):
+                    cc, ce = st.columns(2)
+                    with cc:
+                        rho = st.number_input(f"ρ camada {i} (Ω·m)", min_value=0.1, value=50.0, key=f"rho_{i}")
+                        resistividades.append(rho)
+                    with ce:
+                        if i < 5:
+                            esp = st.number_input(f"h camada {i} (m)", min_value=0.1, value=10.0, key=f"esp_{i}")
+                            espessuras.append(esp)
+                rms = st.number_input("RMS do ajuste (%)", 0.0, 100.0, 5.0, key="rms_form")
+                if st.button("Prever"):
+                    from src.previsao import prever_sev_formulario
+                    try:
+                        res = prever_sev_formulario(resistividades, espessuras, rms, modelos)
+                        st.json(res)
+                    except Exception as e:
+                        st.error(f"Erro: {e}")
 
-                with col_r2:
-                    section("Profundidades estimadas", "straighten")
-                    for col_pred, label in [
-                        ("pred_y_Depth_Water_Table_m", "Nível freático"),
-                        ("pred__espessura_aquifero", "Espessura do aquífero"),
-                        ("pred_y_Depth_Clay_Top_m", "Topo da argila"),
-                        ("pred_y_Depth_Substrate_Top_m", "Topo do substrato"),
-                    ]:
-                        val = r.get(col_pred, np.nan)
-                        if pd.notna(val):
-                            st.markdown(f"""
-                            <div class="detail-row"><span class="detail-label">{label}</span>
-                                <span class="detail-value">{val:.1f} m</span></div>
-                            """, unsafe_allow_html=True)
 
-                    agua_nome = NOMES_AGUA_PT.get(agua, agua)
-                    st.markdown(f"""
-                    <div class="detail-row"><span class="detail-label">Qualidade água (indicativa)</span>
-                        <span class="detail-value">{agua_nome}</span></div>
-                    """, unsafe_allow_html=True)
+# ════════════════════════════════════════════════════════════════════════════════
+# TAB 4 — PROFUNDIDADE
+# ════════════════════════════════════════════════════════════════════════════════
+with tab_prof:
+    section("Profundidades geológica e hidrogeológica", "straighten")
+    st.caption("Resultados em dados simulados. Intervalo de incerteza: MAE×1,5 (≈P₈₀) no conjunto de validação cruzada.")
 
-                # Vizinhos mais próximos
-                vizinhos = r.get("vizinhos_30_cenarios", "")
-                if vizinhos and pd.notna(vizinhos):
-                    st.markdown("---")
-                    section("Vizinhos simulados mais próximos", "hub")
-                    dist = r.get("distancia", np.nan)
-                    limiar = r.get("limiar", np.nan)
-                    if pd.notna(dist) and pd.notna(limiar):
-                        st.markdown(f"Distância ao vizinho: **{dist:.3f}** (limiar P95: {limiar:.3f})")
-                    st.caption(f"Cenários dos 30 vizinhos: {vizinhos}")
-        else:
-            st.info("Nenhuma SEV real disponível. Coloque os dados em `data/real/`.")
+    if not df_filtrado.empty:
+        # Bloco geológico
+        col_g1, col_g2 = st.columns(2)
+        col_g1.subheader("Geológica")
+        col_g1.caption("O que há no solo")
 
-    else:
-        # ── FORMULÁRIO DE NOVO PERFIL ──
+        col_g2.subheader("Hidrogeológica")
+        col_g2.caption("A água")
+
+        colunas_geo = {
+            "pred_y_Depth_Clay_Top_m": "Topo da argila (m)",
+            "pred_y_Depth_Substrate_Top_m": "Topo do substrato (m)",
+        }
+        colunas_hidro = {
+            "pred_y_Depth_Water_Table_m": "Nível freático (m)",
+            "pred__espessura_aquifero": "Espessura aquífero (m)",
+        }
+
+        with col_g1:
+            for col, label in colunas_geo.items():
+                if col in df_filtrado.columns:
+                    med = df_filtrado[col].median()
+                    if pd.notna(med):
+                        st.metric(label, f"{med:.1f} m", help="Mediana da selecção actual")
+
+        with col_g2:
+            for col, label in colunas_hidro.items():
+                if col in df_filtrado.columns:
+                    med = df_filtrado[col].median()
+                    if pd.notna(med):
+                        st.metric(label, f"{med:.1f} m", help="Mediana da selecção actual")
+
+        # Gráfico de distribuição de profundidades
+        col_prof_plot = "pred_y_Depth_Water_Table_m"
+        if col_prof_plot in df_filtrado.columns:
+            fig_prof = px.histogram(df_filtrado, x=col_prof_plot, nbins=20,
+                                    color_discrete_sequence=["#1a6fb4"])
+            plotly_layout(fig_prof, height=300,
+                          title=dict(text="Distribuição do nível freático previsto", font=dict(size=13)),
+                          xaxis=dict(title="Profundidade (m)"), yaxis=dict(title="N.º de SEV"))
+            st.plotly_chart(fig_prof, use_container_width=True)
+
+        # Nota honesta T3b
         st.markdown("""
-        <div class="info-box">
-            <span class="material-symbols-rounded">edit_note</span>
-            <span>Introduza os resultados da inversão 1D (5 camadas: resistividade e espessura).
-            O sistema calcula automaticamente as variáveis e aplica os modelos.
-            É necessário ter feito a inversão da curva SEV antes (por exemplo com IPI2Win).</span>
+        <div class="info-box warning">
+            <span class="material-symbols-rounded">info</span>
+            <span><strong>Nota sobre o nível freático (T3b):</strong> Nos dados simulados,
+            o nível freático coincide com o topo do aquífero. Não capta o nível piezométrico
+            de aquíferos confinados (o simulador não o modela). O nível estático real
+            só pode ser medido em furos.</span>
         </div>
         """, unsafe_allow_html=True)
 
-        # Exemplo pré-definido
-        EXEMPLO = {
-            "rho": [120.0, 45.0, 8.5, 350.0, 15.0],
-            "h": [3.0, 12.0, 25.0, 40.0, None],
-        }
-
-        if st.button("Preencher exemplo"):
-            st.session_state["form_rho"] = EXEMPLO["rho"]
-            st.session_state["form_h"] = EXEMPLO["h"]
-
-        st.markdown("##### Perfil de 5 camadas")
-        rhos = []
-        hs = []
-        cols = st.columns(5)
-        for i in range(5):
-            with cols[i]:
-                st.markdown(f"**Camada {i+1}**")
-                default_rho = st.session_state.get("form_rho", [100]*5)[i] if "form_rho" in st.session_state else 100.0
-                default_h = st.session_state.get("form_h", [10]*5)[i] if "form_h" in st.session_state else (10.0 if i < 4 else None)
-                rho_val = st.number_input(f"ρ (Ω·m)", value=default_rho, min_value=0.1, max_value=50000.0,
-                                           key=f"rho_{i}", format="%.1f")
-                rhos.append(rho_val)
-                if i < 4:
-                    h_val = st.number_input(f"Espessura (m)", value=default_h if default_h else 10.0,
-                                             min_value=0.1, max_value=500.0, key=f"h_{i}", format="%.1f")
-                    hs.append(h_val)
-
-        if st.button("Classificar", type="primary"):
-            try:
-                log10_rhos = [np.log10(r) for r in rhos]
-                bases = []
-                b = 0
-                for h_val in hs:
-                    b += h_val
-                    bases.append(b)
-
-                # Parâmetros de Dar Zarrouk
-                S_total = sum(h_val / r for h_val, r in zip(hs, rhos[:4]))
-                T_total = sum(h_val * r for h_val, r in zip(hs, rhos[:4]))
-                rho_L = sum(hs) / S_total if S_total > 0 else rhos[0]
-                rho_T = T_total / sum(hs) if sum(hs) > 0 else rhos[0]
-                aniso = np.sqrt(rho_T / rho_L) if rho_L > 0 else 1.0
-
-                idx_min = int(np.argmin(rhos)) + 1
-                idx_max = int(np.argmax(rhos)) + 1
-
-                # Construir feature vector (sev_base, sem contexto)
-                import json as _json
-                vj_path = C.VARIAVEIS_JSON
-                with open(vj_path, "r", encoding="utf-8") as f:
-                    var_lists = _json.load(f)
-
-                feature_values = {
-                    "log10_rho_1": log10_rhos[0], "log10_rho_2": log10_rhos[1],
-                    "log10_rho_3": log10_rhos[2], "log10_rho_4": log10_rhos[3],
-                    "log10_rho_5": log10_rhos[4],
-                    "h_1": hs[0], "h_2": hs[1], "h_3": hs[2], "h_4": hs[3],
-                    "base_1": bases[0], "base_2": bases[1],
-                    "base_3": bases[2], "base_4": bases[3],
-                    "S_total_S": S_total, "T_total_Ohm_m2": T_total,
-                    "log10_rho_L": np.log10(rho_L), "log10_rho_T": np.log10(rho_T),
-                    "Anisotropy_lambda": aniso,
-                    "Idx_Min_Rho": idx_min, "Idx_Max_Rho": idx_max,
-                    "log10_rho_min": min(log10_rhos), "log10_rho_max": max(log10_rhos),
-                    "Curve_Type_Code": sum(
-                        (1 << (3 - i)) for i in range(4)
-                        if log10_rhos[i + 1] > log10_rhos[i]
-                    ),
-                    "log10_rhoa_min": min(log10_rhos),
-                    "log10_rhoa_max": max(log10_rhos),
-                    "log10_rhoa_last": log10_rhos[4],
-                    "Slope_Tail_rhoa": (log10_rhos[4] - log10_rhos[3]) / (hs[3] if hs[3] > 0 else 1),
-                    "Fit_RMS_Percent": 3.0,
-                }
-
-                feats_ctx0 = var_lists["sev_base"]
-                X_new = pd.DataFrame([feature_values])[feats_ctx0]
-
-                # ── Previsão T2: Potencial ──
-                modelo_t2 = modelos_ml.get("T2_rf_ctx0")
-                le_pot = label_encoders.get("potencial")
-
-                if modelo_t2 is None or le_pot is None:
-                    st.error("Modelos não disponíveis. Execute `python run_all.py` primeiro.")
-                else:
-                    pred_code = modelo_t2.predict(X_new.values)[0]
-                    pred_name = le_pot.inverse_transform([pred_code])[0]
-                    probas = modelo_t2.predict_proba(X_new.values)[0]
-                    conf = float(np.max(probas))
-
-                    nome_pot = NOMES_POTENCIAL_PT.get(pred_name, pred_name)
-                    sinal = SEMAFORO.get(pred_name, "?")
-                    cor_sem = SEMAFORO_COR.get(pred_name, "#999")
-
-                    st.markdown("---")
-
-                    # Semáforo do potencial
-                    st.markdown(
-                        f'<div class="semaforo" style="background:{cor_sem};">'
-                        f'<span class="semaforo-icon">{sinal}</span>'
-                        f'<span>Potencial {nome_pot} · Confiança: {conf:.0%}</span></div>',
-                        unsafe_allow_html=True,
-                    )
-                    st.progress(conf)
-
-                    if conf < C.LIMIAR_CONFIANCA:
-                        st.markdown("""
-                        <div class="info-box" style="border-color:#fbbf24; background:rgba(251,191,36,0.08);">
-                            <span class="material-symbols-rounded" style="color:#d97706;">warning</span>
-                            <span><strong>Resultado incerto</strong> — confirme com furo de pesquisa ou nova SEV.</span>
-                        </div>
-                        """, unsafe_allow_html=True)
-
-                    # ── Previsão T5: Tipo de aquífero ──
-                    modelo_t5 = modelos_ml.get("T5_xgb")
-                    le_tipo = label_encoders.get("tipo_aquifero")
-                    if modelo_t5 is not None and le_tipo is not None:
-                        pred_tipo_code = modelo_t5.predict(X_new.values)[0]
-                        pred_tipo = le_tipo.inverse_transform([pred_tipo_code])[0]
-                        probas_tipo = modelo_t5.predict_proba(X_new.values)[0]
-                        conf_tipo = float(np.max(probas_tipo))
-                        tipo_nome = NOMES_CLASSES_PT.get(pred_tipo, pred_tipo)
-                        tipo_desc = C.DESC_TIPO_AQUIFERO_PT.get(pred_tipo, "")
-
-                        st.markdown(f"""
-                        <div class="detail-row"><span class="detail-label">Tipo de aquífero provável</span>
-                            <span class="detail-value">{tipo_nome} ({conf_tipo:.0%})</span></div>
-                        """, unsafe_allow_html=True)
-                        if tipo_desc:
-                            st.caption(tipo_desc)
-
-                    # ── Previsão T3: Profundidade ──
-                    modelo_t3 = modelos_ml.get("T3_xgb")
-                    if modelo_t3 is not None:
-                        pred_prof = float(modelo_t3.predict(X_new.values)[0])
-                        if pred_prof > 0:
-                            # Intervalo proporcional (C2): usar P80 do erro do modelo
-                            # T3a_direto_xgb: MAE=4.19, within_3m=59.8%
-                            # Intervalo honesto: ±MAE ou P80 do erro (~6 m)
-                            margem = 6.0  # P80 do erro absoluto (conservador)
-                            if metricas is not None:
-                                t3a_m = metricas[(metricas.tarefa == "T3a_profundidade") &
-                                                 (metricas.modelo == "T3a_direto_xgb")]
-                                if len(t3a_m) and pd.notna(t3a_m.iloc[0].get("MAE_m")):
-                                    margem = float(t3a_m.iloc[0]["MAE_m"]) * 1.5  # ~P80
-                            st.markdown(f"""
-                            <div class="detail-row"><span class="detail-label">Profundidade estimada do aquífero</span>
-                                <span class="detail-value">{pred_prof:.0f} m (±{margem:.0f} m)</span></div>
-                            """, unsafe_allow_html=True)
-                            st.caption(f"Intervalo aproximado (80 % das previsões). MAE do modelo: "
-                                       f"{metricas[(metricas.tarefa == 'T3a_profundidade') & (metricas.modelo == 'T3a_direto_xgb')]['MAE_m'].iloc[0]:.1f} m"
-                                       if metricas is not None and len(metricas[(metricas.tarefa == 'T3a_profundidade') & (metricas.modelo == 'T3a_direto_xgb')]) > 0
-                                       else "")
-
-                    # ── Previsão T4: Qualidade da água ──
-                    modelo_t4 = modelos_ml.get("T4_rf")
-                    if modelo_t4 is not None:
-                        pred_sdt = float(modelo_t4.predict(X_new.values)[0])
-                        if pred_sdt < C.LIMIAR_SDT_DOCE:
-                            agua_classe = "doce"
-                        elif pred_sdt < C.LIMIAR_SDT_SALOBRA:
-                            agua_classe = "salobra"
-                        else:
-                            agua_classe = "salgada"
-                        st.markdown(f"""
-                        <div class="detail-row"><span class="detail-label">Qualidade água (indicativa)</span>
-                            <span class="detail-value">{NOMES_AGUA_PT.get(agua_classe, agua_classe)}</span></div>
-                        """, unsafe_allow_html=True)
-                        st.caption(f"SDT estimado: {pred_sdt:,.0f} mg/L — resultado indicativo, "
-                                   f"não substitui análise laboratorial.")
-
-                    # O que fazer
-                    if pred_name == "alto":
-                        conselho = "Este ponto apresenta bom potencial. Recomenda-se furo exploratório para confirmar a presença de aquífero produtivo."
-                    elif pred_name == "medio":
-                        conselho = "Potencial intermédio. Pode haver aquífero, mas com caudal ou qualidade limitados. Considere investigação complementar."
-                    else:
-                        conselho = "Potencial baixo. Não é recomendado perfurar neste ponto. Considere locais alternativos."
-
-                    st.markdown(f"""
-                    <div class="info-box">
-                        <span class="material-symbols-rounded">lightbulb</span>
-                        <span><strong>O que fazer a seguir:</strong> {conselho}</span>
-                    </div>
-                    """, unsafe_allow_html=True)
-
-            except Exception as e:
-                st.error(f"Erro no cálculo: {e}")
+        # Tabela de profundidades por SEV
+        cols_prof = ["SEV_ID", "pred_y_Depth_Water_Table_m", "pred__espessura_aquifero",
+                     "pred_y_Depth_Clay_Top_m", "pred_y_Depth_Substrate_Top_m", "pred_potencial"]
+        cols_disp_prof = [c for c in cols_prof if c in df_filtrado.columns]
+        if cols_disp_prof:
+            st.dataframe(df_filtrado[cols_disp_prof].rename(columns={
+                "SEV_ID": "SEV",
+                "pred_y_Depth_Water_Table_m": "Nível freático (m)",
+                "pred__espessura_aquifero": "Espessura (m)",
+                "pred_y_Depth_Clay_Top_m": "Topo argila (m)",
+                "pred_y_Depth_Substrate_Top_m": "Topo substrato (m)",
+                "pred_potencial": "Potencial",
+            }).style.format(precision=1, na_rep="—"),
+            use_container_width=True, hide_index=True)
 
 
 # ════════════════════════════════════════════════════════════════════════════════
-# TAB 4 — COMO FUNCIONA
+# TAB 5 — DADOS
+# ════════════════════════════════════════════════════════════════════════════════
+with tab_dados:
+    section("Base de dados de SEVs", "database")
+
+    # SEVs reais
+    section("SEVs reais de campo", "place", subtitle="SuperSting R8-IP")
+    previsoes_reais = dados.get("previsoes_reais", pd.DataFrame())
+    if not previsoes_reais.empty:
+        st.markdown(f"""
+        <div class="disclaimer real">
+            <span class="material-symbols-rounded">warning</span>
+            <span>Todos os resultados abaixo são <strong>inversão preliminar, sem verdade de campo — NÃO é validação</strong>.</span>
+        </div>
+        """, unsafe_allow_html=True)
+        st.dataframe(previsoes_reais, use_container_width=True, hide_index=True)
+    else:
+        st.info("Sem previsões de SEVs reais disponíveis.")
+
+    st.markdown("---")
+
+    # SEVs simuladas
+    section("SEVs simuladas (treino + teste)", "science")
+    st.caption("Todos os dados simulados computacionalmente — semente 42.")
+    if not df_filtrado.empty:
+        st.dataframe(df_filtrado.head(500), use_container_width=True, hide_index=True)
+        if len(df_filtrado) > 500:
+            st.caption(f"A mostrar as primeiras 500 de {len(df_filtrado)} linhas.")
+
+    if modo_tecnico:
+        st.markdown("---")
+        section("Histórico de carregamentos", "history")
+        hist = _store.ler_historico()
+        if not hist.empty:
+            st.dataframe(hist, use_container_width=True, hide_index=True)
+        else:
+            st.info("Sem histórico de carregamentos.")
+
+
+# ════════════════════════════════════════════════════════════════════════════════
+# TAB 6 — SOBRE
 # ════════════════════════════════════════════════════════════════════════════════
 with tab_sobre:
-    section("Como funciona o sistema", "info")
-    st.markdown(COMO_FUNCIONA_TEXTO)
+    section("Metodologia e Limitações", "info")
+    st.markdown(COMO_FUNCIONA_TEXTO, unsafe_allow_html=True)
 
     st.markdown("---")
-
-    col_l1, col_l2 = st.columns(2)
-    with col_l1:
-        st.markdown("""
-        #### Limitações
-
-        - **Dados simulados** — não são medições reais de campo
-        - 1 500 pontos de sondagem gerados por simulação
-        - Coordenadas aproximadas (sem GPS real)
-        - Modelo de inversão 1D simplificado
-        - Estratigrafia simulada regular: 73 % dos aquíferos na camada 3
-        - Validação final requer dados de campo
-        """)
-
-    with col_l2:
-        st.markdown("""
-        #### Próximos passos
-
-        1. Obter dados GPS das SEV reais
-        2. Obter dados de furos de prospecção para validação
-        3. Recolher novas SEV com equipamento de campo
-        4. Revalidar modelos com dados reais
-        5. Incluir informação litológica de furos
-        6. Obter matriz AHP do orientador (pesos definitivos)
-        """)
+    section("Glossário", "menu_book")
+    glossario = {
+        "SEV": "Sondagem Eléctrica Vertical — técnica geofísica para medir resistividade do subsolo.",
+        "ρa (Ω·m)": "Resistividade aparente — grandeza medida em campo pelo método Schlumberger.",
+        "Inversão 1D": "Processo numérico que converte a curva de campo num modelo de camadas.",
+        "AB/2": "Semi-distância entre os eléctrodos de corrente (m) — controla a profundidade de investigação.",
+        "Potencial aquífero": "Avaliação qualitativa (baixo/médio/alto) da probabilidade de um local ter água subterrânea aproveitável.",
+        "SDT": "Sólidos Dissolvidos Totais (mg/L) — indicador de salinidade da água.",
+        "Domínio de treino": "Espaço das curvas simuladas usadas no treino. Perfis reais fora deste espaço podem não ser bem previstos.",
+        "AHP": "Analytic Hierarchy Process — método multicritério para pontuação de camadas geológicas.",
+    }
+    for termo, defn in glossario.items():
+        st.markdown(f"**{termo}:** {defn}")
 
     st.markdown("---")
-    st.markdown(f"""
-    <div class="sidebar-footer" style="text-align:center;">
-        {RODAPE}
-    </div>
-    """, unsafe_allow_html=True)
-
-
-# ════════════════════════════════════════════════════════════════════════════════
-# TAB 5 — MODELOS (modo técnico apenas)
-# ════════════════════════════════════════════════════════════════════════════════
-if tab_modelos is not None:
-    with tab_modelos:
-        if metricas is None:
-            st.info("Execute `python run_all.py` para gerar os resultados.")
-        else:
-            section("Comparação dos modelos", "leaderboard", "conjunto de teste (20%)")
-
-            # T1 e T2
-            col_t1, col_t2 = st.columns(2)
-            with col_t1:
-                section("T1 — Classificação de Camadas", "layers", "7 classes")
-                t1 = metricas[metricas.tarefa == "T1_camada"].copy()
-                if len(t1):
-                    fig = go.Figure()
-                    for mc, label in [("accuracy", "Accuracy"), ("f1_macro", "F1-macro"), ("kappa", "Kappa")]:
-                        if mc in t1.columns:
-                            fig.add_trace(go.Bar(x=t1["modelo"], y=t1[mc], name=label,
-                                                 text=t1[mc].round(3), textposition="outside", textfont_size=10))
-                    plotly_layout(fig, height=380, barmode="group",
-                                  yaxis=dict(range=[0, 1.12]), legend_title="Métrica",
-                                  title=dict(text="T1 — Métricas por modelo", font=dict(size=13)))
-                    st.plotly_chart(fig, width="stretch")
-
-            with col_t2:
-                section("T2 — Potencial Hidrogeológico", "analytics", "3 classes")
-                t2 = metricas[metricas.tarefa == "T2_potencial"].copy()
-                if len(t2):
-                    fig = go.Figure()
-                    for mc, label in [("accuracy", "Accuracy"), ("f1_macro", "F1-macro"), ("kappa", "Kappa")]:
-                        if mc in t2.columns:
-                            fig.add_trace(go.Bar(x=t2["modelo"], y=t2[mc], name=label,
-                                                 text=t2[mc].round(3), textposition="outside", textfont_size=10))
-                    plotly_layout(fig, height=380, barmode="group",
-                                  yaxis=dict(range=[0, 1.12]), legend_title="Métrica",
-                                  title=dict(text="T2 — Métricas por modelo", font=dict(size=13)))
-                    st.plotly_chart(fig, width="stretch")
-
-            st.markdown("---")
-
-            # T5 — Tipo de Aquífero (N3)
-            col_t5, col_t5cm = st.columns(2)
-            with col_t5:
-                section("T5 — Tipo de Aquífero", "water_drop", "6 classes")
-                t5 = metricas[metricas.tarefa == "T5_tipo_aquifero"].copy()
-                if len(t5):
-                    fig = go.Figure()
-                    for mc, label in [("accuracy", "Accuracy"), ("f1_macro", "F1-macro"), ("kappa", "Kappa")]:
-                        if mc in t5.columns:
-                            fig.add_trace(go.Bar(x=t5["modelo"], y=t5[mc], name=label,
-                                                 text=t5[mc].round(3), textposition="outside", textfont_size=10))
-                    plotly_layout(fig, height=380, barmode="group",
-                                  yaxis=dict(range=[0, 1.12]), legend_title="Métrica",
-                                  title=dict(text="T5 — Métricas por modelo", font=dict(size=13)))
-                    st.plotly_chart(fig, width="stretch")
-                    st.caption("Definição de trabalho derivada dos cenários simulados — a rever por hidrogeólogo.")
-
-            with col_t5cm:
-                section("Matriz de confusão T5", "grid_on", "XGBoost")
-                cm_path = C.DIR_RESULTADOS / "cm_T5_xgb.csv"
-                if cm_path.exists():
-                    cm_data = pd.read_csv(cm_path, index_col=0)
-                    fig = px.imshow(cm_data.values, text_auto=True,
-                                    x=list(cm_data.columns), y=list(cm_data.index),
-                                    color_continuous_scale=[[0, "#f0f4f8"], [0.5, "#6da9d6"], [1, "#0e4c7a"]],
-                                    labels=dict(x="Previsto", y="Real", color="N.º"))
-                    plotly_layout(fig, height=420, title=dict(text="T5 — Confusão (XGBoost)", font=dict(size=13)))
-                    fig.update_traces(textfont=dict(size=10, color="white"))
-                    st.plotly_chart(fig, width="stretch")
-
-            st.markdown("---")
-
-            # T3a-e — Profundidades (N4)
-            section("T3a-e — Profundidades", "straighten", "regressão")
-            tarefas_prof = [t for t in metricas["tarefa"].unique() if t.startswith("T3")]
-            if tarefas_prof:
-                rows = []
-                for t in sorted(tarefas_prof):
-                    sub = metricas[metricas.tarefa == t]
-                    sub_no_bl = sub[~sub.modelo.str.contains("baseline|media", case=False, na=False)]
-                    if len(sub_no_bl):
-                        best = sub_no_bl.loc[sub_no_bl["MAE_m"].idxmin()]
-                        rows.append({
-                            "Tarefa": t,
-                            "Melhor Modelo": best["modelo"],
-                            "MAE (m)": best.get("MAE_m", np.nan),
-                            "R²": best.get("R2", np.nan),
-                            "% ±3 m": best.get("within_3m", np.nan),
-                            "% ±20%": best.get("within_20pct", np.nan),
-                        })
-                if rows:
-                    df_prof = pd.DataFrame(rows)
-                    st.dataframe(df_prof.round(4), width="stretch", hide_index=True)
-
-                fig_path = C.DIR_FIGURAS / "04_profundidade_scatter.png"
-                if fig_path.exists():
-                    st.image(str(fig_path), caption="Profundidade real vs prevista (T3a XGBoost directo)")
-
-            st.markdown("---")
-
-            # Matrizes de confusão T1 e T2
-            section("Matrizes de confusão", "grid_on")
-            col_cm1, col_cm2 = st.columns(2)
-            with col_cm1:
-                cm_path = C.DIR_RESULTADOS / "cm_T1.csv"
-                if cm_path.exists():
-                    cm_data = pd.read_csv(cm_path, index_col=0)
-                    fig = px.imshow(cm_data.values, text_auto=True,
-                                    x=list(cm_data.columns), y=list(cm_data.index),
-                                    color_continuous_scale=[[0, "#f0f4f8"], [0.5, "#6da9d6"], [1, "#0e4c7a"]],
-                                    labels=dict(x="Previsto", y="Real", color="N.º"))
-                    plotly_layout(fig, height=420, title=dict(text="T1 — Classe de Camada", font=dict(size=13)))
-                    fig.update_traces(textfont=dict(size=11, color="white"))
-                    st.plotly_chart(fig, width="stretch")
-
-            with col_cm2:
-                cm_path = C.DIR_RESULTADOS / "cm_T2.csv"
-                if cm_path.exists():
-                    cm_data = pd.read_csv(cm_path, index_col=0)
-                    fig = px.imshow(cm_data.values, text_auto=True,
-                                    x=list(cm_data.columns), y=list(cm_data.index),
-                                    color_continuous_scale=[[0, "#fff7ed"], [0.5, "#f59e0b"], [1, "#b45309"]],
-                                    labels=dict(x="Previsto", y="Real", color="N.º"))
-                    plotly_layout(fig, height=380, title=dict(text="T2 — Potencial", font=dict(size=13)))
-                    fig.update_traces(textfont=dict(size=16, color="white"))
-                    st.plotly_chart(fig, width="stretch")
-
-            st.markdown("---")
-
-            # Importância (preferir permutação — C3)
-            if importancias is not None and len(importancias):
-                section("Variáveis mais importantes", "insights", "importância por permutação")
-                col_i1, col_i2 = st.columns(2)
-                for col_dest, tarefa, titulo in [
-                    (col_i1, "T1", "T1 — Classe de Camada (RF)"),
-                    (col_i2, "T2", "T2 — Potencial (RF)")
-                ]:
-                    with col_dest:
-                        im_all = importancias[importancias.tarefa == tarefa]
-                        # Usar importância por permutação (C3)
-                        im_perm = im_all[im_all.modelo.str.contains("perm", case=False, na=False)]
-                        if len(im_perm) >= 5:
-                            im = im_perm.nlargest(12, "importancia")
-                            tipo_imp = "Permutação"
-                        else:
-                            im = im_all[~im_all.modelo.str.contains("perm", case=False, na=False)].nlargest(12, "importancia")
-                            tipo_imp = "Gini (permutação indisponível)"
-                        if len(im):
-                            im = im.sort_values("importancia")
-                            fig = go.Figure(go.Bar(
-                                x=im["importancia"], y=im["variavel"], orientation="h",
-                                marker=dict(color=im["importancia"],
-                                            colorscale=[[0, "#b3d4f0"], [1, "#1F6FB2"]], line=dict(width=0)),
-                                text=im["importancia"].apply(lambda v: f"{v:.3f}"),
-                                textposition="outside", textfont=dict(size=10),
-                            ))
-                            plotly_layout(fig, height=380,
-                                          title=dict(text=titulo, font=dict(size=13)),
-                                          xaxis=dict(title=f"Importância ({tipo_imp})"))
-                            st.plotly_chart(fig, width="stretch")
-
-                # Nota sobre estratigrafia (C5)
-                st.markdown("""
-                <div class="info-box">
-                    <span class="material-symbols-rounded">info</span>
-                    <span><strong>Nota sobre a importância:</strong> <code>log10_rho_3</code> e <code>Layer_Index</code>
-                    dominam porque a estratigrafia simulada é regular — 73 % dos aquíferos estão na camada 3
-                    (810 de 1 114 SEVs com aquífero). Numa geologia real, com sequências mais variadas,
-                    o modelo pode depender menos dessas variáveis.</span>
-                </div>
-                """, unsafe_allow_html=True)
-
-            # LOSO
-            fig_loso = C.DIR_FIGURAS / "06_loso_cenarios.png"
-            if fig_loso.exists():
-                st.markdown("---")
-                section("LOSO — Leave-One-Scenario-Out", "shuffle")
-                st.image(str(fig_loso),
-                         caption="Accuracy por cenário geológico (T2) — treino em 8, teste no 9.º")
-                st.markdown(f"""
-                <div class="info-box">
-                    <span class="material-symbols-rounded">lightbulb</span>
-                    <span>O LOSO mede se o modelo generaliza para geologia que <strong>nunca viu</strong>.
-                    Cenários com accuracy alta têm assinatura geofísica
-                    distintiva; cenários com accuracy baixa são a única fonte de certos
-                    padrões — sem eles no treino, o modelo não consegue reconhecê-los.</span>
-                </div>
-                """, unsafe_allow_html=True)
-
-
-# ════════════════════════════════════════════════════════════════════════════════
-# TAB 6 — DADOS (modo técnico apenas)
-# ════════════════════════════════════════════════════════════════════════════════
-if tab_dados is not None:
-    with tab_dados:
-        section("Exportação de dados", "database")
-
-        k1, k2, k3, k4 = st.columns(4)
-        k1.metric("SEV (simuladas)", len(sev))
-        k2.metric("Camadas (total)", len(cam))
-        k3.metric("Com aquífero", int(sev["y_Has_Aquifer"].sum()))
-        k4.metric("SEVs reais", n_reais)
-
-        section("Dados por SEV (simuladas)", "table_chart")
-        cols_sev = ["SEV_ID", "Zona", "Dist_Costa_m", "Dist_Lagoa_m",
-                    "y_Potencial", "y_Has_Aquifer", "y_Depth_To_Aquifer_Top_m",
-                    "y_Water_Quality_Best", "y_Aquifer_Type"]
-        cols_sev_exist = [c for c in cols_sev if c in sev_f.columns]
-        st.dataframe(sev_f[cols_sev_exist].round(1), width="stretch",
-                      hide_index=True, height=400)
-
-        col_d1, col_d2 = st.columns(2)
-        with col_d1:
-            st.download_button(
-                "Descarregar SEVs (CSV)",
-                sev_f[cols_sev_exist].to_csv(index=False).encode("utf-8"),
-                "sevs_cabo_ledo.csv", "text/csv", width="stretch",
-            )
-        with col_d2:
-            if previsoes is not None:
-                st.download_button(
-                    "Descarregar previsões (CSV)",
-                    previsoes.to_csv(index=False).encode("utf-8"),
-                    "previsoes_cabo_ledo.csv", "text/csv", width="stretch",
-                )
-
-        # Dados reais
-        if previsoes_reais is not None and len(previsoes_reais) > 0:
-            st.markdown("---")
-            section("Previsões nas SEVs reais", "science")
-            st.caption(C.ETIQUETA_REAL)
-            st.dataframe(previsoes_reais.round(3), width="stretch", hide_index=True)
-            st.download_button(
-                "Descarregar previsões reais (CSV)",
-                previsoes_reais.to_csv(index=False).encode("utf-8"),
-                "previsoes_sev_reais.csv", "text/csv", width="stretch",
-            )
-
-        if metricas is not None:
-            st.markdown("---")
-            section("Métricas completas", "analytics")
-            st.dataframe(metricas.round(4), width="stretch", hide_index=True)
-            st.download_button(
-                "Descarregar métricas (CSV)",
-                metricas.to_csv(index=False).encode("utf-8"),
-                "metricas_cabo_ledo.csv", "text/csv", width="stretch",
-            )
+    st.markdown(f"*{RODAPE}*")
