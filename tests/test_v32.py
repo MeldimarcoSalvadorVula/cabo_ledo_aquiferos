@@ -440,8 +440,8 @@ class TestAppEstatico:
         assert "st.download_button" in conteudo, \
             "st.download_button não encontrado — Power BI deve ser descarregado"
 
-    def test_separadores_seis(self):
-        """O dashboard deve ter exactamente 6 separadores na lista de tabs."""
+    def test_separadores_sete(self):
+        """O dashboard deve ter exactamente 7 separadores na lista de tabs."""
         conteudo = self._ler_app()
         # Procurar o padrão st.tabs([...])
         m = re.search(r'st\.tabs\(\s*\[(.*?)\]\s*\)', conteudo, re.DOTALL)
@@ -450,7 +450,7 @@ class TestAppEstatico:
         tabs_str = m.group(1)
         # Contar strings dentro dos tabs
         n_tabs = len(re.findall(r'"[^"]+"|\'[^\']+\'', tabs_str))
-        assert n_tabs == 6, f"Esperados 6 separadores, encontrados {n_tabs}: {tabs_str[:200]}"
+        assert n_tabs == 7, f"Esperados 7 separadores, encontrados {n_tabs}: {tabs_str[:200]}"
 
 
 # ---------------------------------------------------------------------------
