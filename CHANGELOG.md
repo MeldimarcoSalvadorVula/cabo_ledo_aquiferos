@@ -1,5 +1,40 @@
 # CHANGELOG — Cabo Ledo Aquíferos
 
+## v3.6 (2026-11-26) — Correcções, sincronização de métricas e documentação
+
+### Correcções
+- **`tests/test_pipeline.py`** (`test_t1_accuracy_razoavel`, `test_t2_accuracy_razoavel`): modelos `baseline` e `hibrido`
+  excluídos das verificações de exactidão por intervalo (esses modelos não-ML têm exactidão esperadamente inferior
+  aos intervalos `[0,80–0,98]` e `[0,65–0,90]`).
+- **`src/ler_sev_reais.py`**: `NUMBA_CACHE_DIR` definido via `os.environ.setdefault` antes de `import empymod`;
+  substituído `empymod.filters.key_201_2009()` por `empymod.filters.Hankel().key_201_2009` (elimina `DeprecationWarning`).
+- **`src/previsao.py`** (`Predictor` / `prever_sev_formulario`): passa arrays NumPy explícitos para eliminar `UserWarning` do scikit-learn,
+  prioriza modelos finais `v2+calibrado` (`modelos/v2cal/`) com fallback para `T3a_xgb` (`ctx0`) e `T3a_rf`.
+- **`.gitignore`**: normalizado para UTF-8 e adicionado padrão `cabo_ledo_v3*.zip`.
+- **`app/app_streamlit.py`** (Dashboard v3.6):
+  - Títulos dos gráficos T1/T5 e cartão resumo T4 passados a ler directamente dos DataFrames de métricas
+    (corrigindo o valor desactualizado de T5 `0.772 / 81.3%` para `0.770 / 81.0%`).
+  - Secção 3 (Calibrado A6 e Domínio) actualizada para reflectir fielmente `resultados/dominio_calibrado.csv` e
+    explicar a separação entre `metricas.csv` (`v2`) e modelos de inferência `v2+calibrado` (`modelos/v2cal/`).
+  - Separador **Perfis** (T1) alinhado com `resultados/previsoes_camadas_reais.csv` (`v2cal`, incluindo coluna AHP PROVISÓRIO),
+    com fallback para novas sondagens carregadas.
+  - Pré-visualização e carregamento de novas SEVs em **Dados** passam a calcular previsões com `prever_sev_formulario()`.
+  - Separador **Sobre** actualizado para v3.6, métricas exactas e remoção da flag inexistente `--retreinar`.
+
+### Documentação
+- **`docs/ARQUITECTURA.md`**: actualizado para v3 (9 passos, 28 features em `sev_base`, modelos finais em `modelos/v2cal/`,
+  limiares de domínio `v2` e `v2+calibrado`, resultados LOSO, invariantes).
+- **`docs/RELATORIO_DIDATICO.md`**: sincronizado integralmente com `resultados/` e `data/` (métricas T1–T6 e T3a–e,
+  matriz de confusão T5, importâncias por permutação, domínio calibrado A6, previsões finais `v2cal` para SEV01/SEV02/SEV04
+  e guia do dashboard v3.6).
+- **`README.md`**: actualizado para v3.6 — removida referência a `ADMIN_PASSWORD`, contagem corrigida para 107 testes,
+  métricas exactas da tabela de tarefas ML e nota sobre `NUMBA_CACHE_DIR`.
+
+### Estado dos testes
+- **107 testes** passam (`75` em `tests/test_pipeline.py` + `32` em `tests/test_v32.py`), 0 avisos do projecto (1 aviso externo do plugin `anyio`).
+
+---
+
 ## v3.2 (2026-11-24) — Dashboard alojado em servidor
 
 ### Bloco 1: Armazenamento atómico e configuração de servidor

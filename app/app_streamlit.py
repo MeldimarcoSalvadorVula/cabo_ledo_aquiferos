@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-app_streamlit.py — Dashboard v3.5 — Cabo Ledo Aquíferos.
+app_streamlit.py — Dashboard v3.6 — Cabo Ledo Aquíferos.
 Foco exclusivo nas SEVs reais de campo. Sem área de administração na sidebar.
 7 Separadores: Visão Geral · Modelos · Análise · Perfis · Profundidade · Dados · Sobre
 Barra lateral: Upload · Filtros (SEVs reais) · Exportar (CSV, Excel, Aplicação Power BI)
@@ -194,8 +194,11 @@ def carregar_dados():
     imp        = _csv(base, "importancia_variaveis.csv")
     pontos     = _csv(base, "previsoes_pontos.csv")
     reais_prev = _csv(base, "previsoes_sev_reais.csv")
+    cam_reais_prev = _csv(base, "previsoes_camadas_reais.csv")
     brier_ece  = _csv(base, "brier_ece.csv")
     t4_classes = _csv(base, "t4_log10_classes.csv")
+    comp_cal   = _csv(base, "comparacao_calibrado.csv")
+    dominio_cal = _csv(base, "dominio_calibrado.csv")
 
     curvas_reais = _csv(real_dir, "sev_reais_curvas.csv")
     inv5_reais   = _csv(real_dir, "sev_reais_inversao_5camadas.csv")
@@ -216,22 +219,34 @@ def carregar_dados():
         if not novas.empty:
             novas_rows = []
             for _, nr in novas.iterrows():
+                sid_n = nr["SEV_ID"]
+                prev_n = {}
+                if not inv5_reais.empty and "SEV_ID" in inv5_reais.columns:
+                    inv_n = inv5_reais[inv5_reais["SEV_ID"] == sid_n]
+                    if len(inv_n) == 5:
+                        try:
+                            from src.previsao import prever_sev_formulario
+                            prev_n = prever_sev_formulario(inv_n)
+                        except Exception:
+                            prev_n = {}
+                ok_p = prev_n and not prev_n.get("erro")
                 novas_rows.append({
-                    "SEV_ID": nr["SEV_ID"],
+                    "SEV_ID": sid_n,
                     "Origem": nr.get("Origem", "real_campo"),
                     "Latitude": np.nan,
                     "Longitude": np.nan,
                     "AB2_max_m": np.nan,
                     "Fit_RMS_Percent": np.nan,
-                    "Potencial": "medio",
-                    "Tipo_Aquifero": "—",
+                    "Potencial": prev_n.get("potencial", "—") if ok_p else "—",
+                    "Confianca": prev_n.get("confianca", np.nan) if ok_p else np.nan,
+                    "Tipo_Aquifero": prev_n.get("tipo_aquifero", "—") if ok_p else "—",
                     "Qualidade_Agua": "—",
-                    "Topo_Aquifero_m": np.nan,
+                    "Topo_Aquifero_m": prev_n.get("profundidade_m", np.nan) if ok_p and prev_n.get("profundidade_m") is not None else np.nan,
                     "Nivel_Freatico_m": np.nan,
                     "Espessura_Aquifero_m": np.nan,
                     "Topo_Argila_m": np.nan,
                     "Topo_Substrato_m": np.nan,
-                    "Dentro_do_dominio": 1,
+                    "Dentro_do_dominio": 0 if ok_p and prev_n.get("aviso_dominio") else 1,
                 })
             resumo = pd.concat([resumo, pd.DataFrame(novas_rows)], ignore_index=True)
 
@@ -250,6 +265,7 @@ def carregar_dados():
                 ("confianca_potencial", "Confianca"),
                 ("pred_tipo_aquifero", "Tipo_Aquifero"),
                 ("pred_qualidade_agua", "Qualidade_Agua"),
+                ("pred_y_Depth_To_Aquifer_Top_m", "Topo_Aquifero_m"),
                 ("pred_y_Depth_Water_Table_m", "Nivel_Freatico_m"),
                 ("pred__espessura_aquifero", "Espessura_Aquifero_m"),
                 ("pred_y_Depth_Clay_Top_m", "Topo_Argila_m"),
@@ -304,12 +320,14 @@ def carregar_dados():
     return (
         resumo, metricas, comp, imp, pontos, reais_prev,
         cms, brier_ece, t4_classes, curvas_reais, inv5_reais, inv_prelim,
+        comp_cal, dominio_cal, cam_reais_prev,
     )
 
 
 (
     resumo, metricas, comp, imp, pontos, reais_prev,
     cms, brier_ece, t4_classes, curvas_reais, inv5_reais, inv_prelim,
+    comp_cal, dominio_cal, cam_reais_prev,
 ) = carregar_dados()
 
 
@@ -1371,7 +1389,7 @@ with aba2:
         # ── Ilustração 4: Comparação RF vs XGBoost vs SVM nas SEVs Reais ──────
         st.markdown("---")
         section("Ilustração 4 — Aplicação directa às SEVs reais de campo (Cabo Ledo)", "science",
-                "como Random Forest, XGBoost e SVM classificam SEV01, SEV02 e SEV04")
+                "algoritmos base v2 (RF, XGBoost e SVM) em SEV01, SEV02 e SEV04; o painel usa modelos finais v2+calibrado")
 
         if not cls_reais_df.empty:
             col_cr1, col_cr2 = st.columns([3, 2])
@@ -1387,12 +1405,12 @@ with aba2:
                 )
                 fig_cr.update_traces(textposition="outside", textfont_size=10)
                 plotly_layout(fig_cr, height=340,
-                              title=dict(text="Previsão de potencial (T2) e confiança por modelo nas SEVs reais", font=dict(size=13)),
+                              title=dict(text="Previsão de potencial (T2) e confiança por modelo base (v2) nas SEVs reais", font=dict(size=13)),
                               yaxis=dict(title="Confiança", range=[0, 1.18], tickformat=".0%"),
                               xaxis=dict(title=None))
                 st.plotly_chart(fig_cr, use_container_width=True)
             with col_cr2:
-                st.markdown("**Tabela comparativa por modelo nas SEVs reais**")
+                st.markdown("**Tabela comparativa por modelo base (v2) nas SEVs reais**")
                 st.dataframe(cls_reais_df, use_container_width=True, hide_index=True, height=300)
 
         # ── T1 e T5 comparativos + Tabela completa de Classificação ───────────
@@ -1403,22 +1421,24 @@ with aba2:
             t1 = metricas[metricas["tarefa"] == "T1_camada"].copy()
             if not t1.empty:
                 t1["Modelo"] = t1["modelo"].apply(_nome_modelo)
+                t1_best = t1.loc[t1["f1_macro"].idxmax()]
                 fig = px.bar(t1, x="Modelo", y=["accuracy", "f1_macro"], barmode="group",
                              text_auto=".3f", color_discrete_sequence=["#7c3aed", "#a78bfa"])
                 fig.update_yaxes(range=[0, 1.15], title="Valor")
                 plotly_layout(fig, height=320, xaxis_title=None,
-                              title=dict(text="Métricas T1 (Random Forest vence com F1=0.810)", font=dict(size=12)))
+                              title=dict(text=f"Métricas T1 ({t1_best['Modelo']} com F1={t1_best['f1_macro']:.3f})", font=dict(size=12)))
                 st.plotly_chart(fig, use_container_width=True)
         with col_t5:
             section("T5 — Tipo de aquífero", "water_drop")
             t5 = metricas[metricas["tarefa"] == "T5_tipo_aquifero"].copy()
             if not t5.empty:
                 t5["Modelo"] = t5["modelo"].apply(_nome_modelo)
+                t5_best = t5.loc[t5["f1_macro"].idxmax()]
                 fig = px.bar(t5, x="Modelo", y=["accuracy", "f1_macro"], barmode="group",
                              text_auto=".3f", color_discrete_sequence=["#0d7366", "#2dd4bf"])
                 fig.update_yaxes(range=[0, 1.15], title="Valor")
                 plotly_layout(fig, height=320, xaxis_title=None,
-                              title=dict(text="Métricas T5 (XGBoost vence com F1=0.772)", font=dict(size=12)))
+                              title=dict(text=f"Métricas T5 ({t5_best['Modelo']} com F1={t5_best['f1_macro']:.3f})", font=dict(size=12)))
                 st.plotly_chart(fig, use_container_width=True)
 
         st.markdown("**Tabela completa de métricas — Classificação (T1 · T2 · T5)**")
@@ -1493,14 +1513,24 @@ with aba2:
             t4_reg = metricas[metricas["tarefa"] == "T4_salinidade"].copy()
             if not t4_reg.empty:
                 t4_best = t4_reg.loc[t4_reg["R2"].idxmax()]
+                t4_log_txt = ""
+                if not t4_classes.empty and "modelo" in t4_classes.columns:
+                    row_t4c = t4_classes[t4_classes["modelo"] == t4_best["modelo"]]
+                    if row_t4c.empty:
+                        row_t4c = t4_classes.iloc[[0]]
+                    r_c = row_t4c.iloc[0]
+                    t4_log_txt = (
+                        f"; em escala log10: MAE = {float(r_c['MAE_log10_SDT']):.4f} "
+                        f"com {float(r_c['accuracy_classe_agua']):.1%} de acerto nas classes Doce / Salobra / Salgada"
+                    )
+                t4_svm = t4_reg[t4_reg["modelo"] == "T4_svm"]
+                svm_txt = f" SVM falhou gravemente na regressão linear de SDT (R² = {float(t4_svm.iloc[0]['R2']):.4f})." if not t4_svm.empty else ""
                 st.markdown(f"""
                 <div class="info-box" style="margin-top:10px">
                   <span class="material-symbols-rounded">water</span>
                   <div>
                     <strong>T4 — Salinidade da água (SDT mg/L):</strong> Melhor modelo é <strong>{_nome_modelo(t4_best['modelo'])}</strong>
-                    (R² = <strong>{t4_best['R2']:.4f}</strong>, MAE = <strong>{t4_best['MAE_SDT']:.0f} mg/L</strong>;
-                    em escala log10: MAE = 0.2335 com 79.3% de acerto nas classes Doce / Salobra / Salgada).
-                    SVM falhou gravemente na regressão linear de SDT (R² = -0.1885).
+                    (R² = <strong>{t4_best['R2']:.4f}</strong>, MAE = <strong>{t4_best['MAE_SDT']:.0f} mg/L</strong>{t4_log_txt}).{svm_txt}
                   </div>
                 </div>""", unsafe_allow_html=True)
 
@@ -1653,6 +1683,163 @@ with aba2:
                 "within_20pct": "±20% (%)", "MAE_SDT": "MAE SDT (mg/L)",
             })
             st.dataframe(reg_tab_all.round(3), use_container_width=True, hide_index=True)
+
+        # ══════════════════════════════════════════════════════════════════════
+        # SECÇÃO C — DADOS CALIBRADOS: Comparação v2 vs Calibrado vs v2+Calibrado
+        # ══════════════════════════════════════════════════════════════════════
+        st.markdown(f"""
+        <div style="background:#0d2137;color:#f1f5f9;padding:14px 20px;border-radius:8px;
+             margin:12px 0 18px;display:flex;align-items:center;gap:10px">
+          <span class="material-symbols-rounded" style="font-size:22px;color:#f59e0b">compare_arrows</span>
+          <div>
+            <div style="font-size:1rem;font-weight:700;letter-spacing:-0.01em">Secção 3 — Impacto dos Dados Calibrados com as SEVs Reais</div>
+            <div style="font-size:0.78rem;color:#94a3b8;margin-top:2px">
+              Comparação treino v2 (original) vs. calibrado (600 SEVs com geometria e ruído das reais) vs. v2+calibrado &mdash; domínio e desempenho
+            </div>
+          </div>
+        </div>""", unsafe_allow_html=True)
+
+        if not comp_cal.empty:
+            st.markdown("""
+            <div class="info-box">
+              <span class="material-symbols-rounded">science</span>
+              <div>
+                <strong>O que são dados calibrados?</strong><br>
+                600 SEVs simuladas que usam a <strong>geometria de abertura</strong> (AB/2, MN/2) das SEVs reais de campo, com
+                ruído realista (5% gaussiano + desvios estáticos por MN + heterogeneidade lateral) e inversão <strong>livre por BIC</strong>
+                (3-4 camadas → 5 camadas), como nas SEVs reais. Os rótulos são transferidos por sobreposição — <strong>nunca</strong>
+                são dados de campo reais.
+              </div>
+            </div>""", unsafe_allow_html=True)
+
+            # ── Tabela comparativa de desempenho ──
+            section("Desempenho por conjunto de treino — 3 estratégias", "table_chart",
+                    "Random Forest sem contexto geográfico")
+
+            comp_cal_disp = comp_cal.copy()
+            comp_cal_disp["Treino"] = comp_cal_disp["treino"].map({
+                "v2": "Treino v2 (original)",
+                "calibrado": "Treino calibrado (600 SEVs)",
+                "v2+calibrado": "Treino v2 + calibrado (2100 SEVs)",
+            })
+            comp_cal_disp["Teste"] = comp_cal_disp["teste"].map({
+                "teste_v2": "Teste v2 (300 sondagens)",
+                "teste_calibrado": "Teste calibrado (120 sondagens)",
+            })
+            comp_cal_disp["Tarefa"] = comp_cal_disp["tarefa"].map({
+                "T1_camada": "T1 — Tipo de camada",
+                "T2_potencial": "T2 — Potencial aquífero",
+            })
+            st.dataframe(
+                comp_cal_disp[["Tarefa", "Treino", "Teste", "accuracy", "f1_macro", "n_teste"]]
+                .rename(columns={"accuracy": "Exactidão", "f1_macro": "F1 (macro)", "n_teste": "N teste"})
+                .round(3),
+                use_container_width=True, hide_index=True,
+            )
+
+            # ── Gráficos para T1 e T2 ──
+            col_cal_t1, col_cal_t2 = st.columns(2)
+
+            for ci, (col_c, tarefa_lbl, tarefa_id) in enumerate([
+                (col_cal_t1, "T1 — Tipo de camada", "T1_camada"),
+                (col_cal_t2, "T2 — Potencial aquífero", "T2_potencial"),
+            ]):
+                with col_c:
+                    sub_c = comp_cal[comp_cal["tarefa"] == tarefa_id].copy()
+                    if not sub_c.empty:
+                        sub_c["label"] = sub_c["treino"] + " → " + sub_c["teste"]
+                        fig_cal = px.bar(
+                            sub_c, x="label", y="f1_macro", color="treino",
+                            barmode="group", text_auto=".3f",
+                            color_discrete_map={
+                                "v2": "#3B82F6", "calibrado": "#F59E0B",
+                                "v2+calibrado": "#10B981",
+                            },
+                        )
+                        fig_cal.update_traces(textposition="outside", textfont_size=10, marker_line_width=0)
+                        plotly_layout(fig_cal, height=360,
+                                      title=dict(text=f"F1 (macro) por estratégia — {tarefa_lbl}", font=dict(size=12)),
+                                      yaxis=dict(title="F1 (macro)", range=[0, 1.15]),
+                                      xaxis=dict(title=None, tickangle=-20), showlegend=False)
+                        st.plotly_chart(fig_cal, use_container_width=True)
+
+            # ── Interpretação ──
+            st.markdown("""
+            <div class="info-box" style="margin-top:8px">
+              <span class="material-symbols-rounded">lightbulb</span>
+              <div>
+                <strong>Interpretação:</strong> O treino v2 (original) vence no teste v2 (esperado — têm a mesma distribuição).
+                O treino <strong>v2+calibrado</strong> preserva praticamente o mesmo desempenho no teste v2 e melhora
+                de forma expressiva no teste calibrado (mais próximo das SEVs reais). O benchmark principal
+                (<code>metricas.csv</code>) reporta <code>teste_v2</code> separadamente sem misturar amostras;
+                para a inferência final nas SEVs reais (<code>modelos/v2cal/</code>), usam-se os modelos <strong>v2+calibrado</strong>.
+              </div>
+            </div>""", unsafe_allow_html=True)
+
+        else:
+            st.info("Execute `python docs/eval_calibrado.py` para gerar os dados de comparação calibrado vs. v2.")
+
+        # ── Verificação de domínio: v2 vs calibrado ──
+        if not dominio_cal.empty:
+            st.markdown("---")
+            section("Verificação de domínio — SEVs reais vs. simuladas", "radar",
+                    "distância no espaço log10 ρa em AB/2 = 5, 20, 100, 300 m")
+
+            col_dom_tbl, col_dom_bar = st.columns([2, 3])
+            with col_dom_tbl:
+                dominio_disp = dominio_cal.copy()
+                dominio_disp = dominio_disp.rename(columns={
+                    "dominio_v2_min_dist": "Distância mín. (v2)",
+                    "dominio_cal_min_dist": "Distância mín. (calibrado)",
+                    "dominio_v2_n_vizinhos_025": "Vizinhos < 0.25 (v2)",
+                    "dominio_cal_n_vizinhos_025": "Vizinhos < 0.25 (calibrado)",
+                })
+                st.dataframe(
+                    dominio_disp[["SEV_ID", "Distância mín. (v2)", "Distância mín. (calibrado)",
+                                  "Vizinhos < 0.25 (v2)", "Vizinhos < 0.25 (calibrado)"]].round(3),
+                    use_container_width=True, hide_index=True,
+                )
+
+            with col_dom_bar:
+                dom_melt = dominio_cal.melt(
+                    id_vars="SEV_ID",
+                    value_vars=["dominio_v2_min_dist", "dominio_cal_min_dist"],
+                )
+                dom_melt["Conjunto"] = dom_melt["variable"].map({
+                    "dominio_v2_min_dist": "v2 (original)",
+                    "dominio_cal_min_dist": "Calibrado",
+                })
+                fig_dom = px.bar(
+                    dom_melt, x="SEV_ID", y="value", color="Conjunto",
+                    barmode="group", text_auto=".3f",
+                    color_discrete_map={"v2 (original)": "#3B82F6", "Calibrado": "#F59E0B"},
+                )
+                fig_dom.update_traces(textposition="outside", marker_line_width=0)
+                plotly_layout(fig_dom, height=340,
+                              title=dict(text="Distância mínima ao vizinho simulado (menor = melhor)", font=dict(size=12)),
+                              yaxis=dict(title="Distância euclidiana (log10 ρa)"),
+                              xaxis=dict(title=None))
+                st.plotly_chart(fig_dom, use_container_width=True)
+
+            melhor_dom = dominio_cal.loc[dominio_cal["dominio_cal_min_dist"].idxmin()]
+            reduz_sevs = dominio_cal[dominio_cal["dominio_cal_min_dist"] < dominio_cal["dominio_v2_min_dist"]]["SEV_ID"].tolist()
+            reduz_txt = (
+                f"O conjunto calibrado reduz a distância mínima em {', '.join(reduz_sevs)}"
+                if reduz_sevs else "As distâncias mantêm-se comparáveis entre conjuntos"
+            )
+            dens_partes = [
+                f"{r['SEV_ID']} ({int(r['dominio_v2_n_vizinhos_025'])}/{int(r['dominio_v2_n_total'])} → {int(r['dominio_cal_n_vizinhos_025'])}/{int(r['dominio_cal_n_total'])})"
+                for _, r in dominio_cal.iterrows()
+            ]
+            st.markdown(f"""
+            <div class="info-box">
+              <span class="material-symbols-rounded">verified</span>
+              <div>
+                {reduz_txt}. A <strong>{melhor_dom['SEV_ID']}</strong> apresenta a menor distância no conjunto calibrado
+                (<strong>{float(melhor_dom['dominio_cal_min_dist']):.3f}</strong>), e a densidade relativa de vizinhos próximos
+                (&lt; 0,25) aumenta em todas as SEVs reais: {'; '.join(dens_partes)}.
+              </div>
+            </div>""", unsafe_allow_html=True)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -1838,7 +2025,19 @@ with aba4:
                     "Layer_Top_Depth_m", "Layer_Bottom_Depth_m", "RMS_ajuste_pct",
                 ]].copy()
 
-                if not t1_cam_reais.empty:
+                if not cam_reais_prev.empty and sev_perf in cam_reais_prev["SEV_ID"].values:
+                    c_sub = cam_reais_prev[cam_reais_prev["SEV_ID"] == sev_perf].copy()
+                    c_sub["Classe_Prevista"] = c_sub["pred_T1_Layer_Class"].apply(
+                        lambda cls_raw: C.NOMES_CLASSES_PT.get(str(cls_raw), str(cls_raw))
+                    )
+                    c_sub = c_sub.rename(columns={
+                        "Layer_Index": "Camada",
+                        "conf_T1": "Confianca_T1",
+                        "AHP_Potencial_Camada": "AHP (PROVISÓRIO)",
+                    })
+                    cols_m = [c for c in ["Camada", "Classe_Prevista", "Confianca_T1", "AHP (PROVISÓRIO)"] if c in c_sub.columns]
+                    df_cam = df_cam.merge(c_sub[cols_m], left_on="Layer_Index", right_on="Camada", how="left").drop(columns=["Camada"], errors="ignore")
+                elif not t1_cam_reais.empty:
                     t1_sub = t1_cam_reais[t1_cam_reais["SEV_ID"] == sev_perf][["Camada", "Classe_Prevista", "Confianca_T1"]]
                     df_cam = df_cam.merge(t1_sub, left_on="Layer_Index", right_on="Camada", how="left").drop(columns=["Camada"], errors="ignore")
 
@@ -2041,6 +2240,20 @@ with aba6:
                                     st.success(f"Processado: {res.get('n_registos', 0)} registos · RMS = {res.get('rms', 0):.1f}%")
                                     for av in res.get("avisos", []):
                                         st.warning(av)
+                                    try:
+                                        from src.previsao import prever_sev_formulario
+                                        prev_up = prever_sev_formulario(res["inversao"])
+                                        if not prev_up.get("erro"):
+                                            c_u1, c_u2, c_u3 = st.columns(3)
+                                            c_u1.metric("Potencial previsto (T2)", str(prev_up.get("potencial", "—")).upper(),
+                                                        f"Confiança {prev_up.get('confianca', 0):.0%}")
+                                            c_u2.metric("Tipo de aquífero (T5)", str(prev_up.get("tipo_aquifero", "—")))
+                                            p_m = prev_up.get("profundidade_m")
+                                            c_u3.metric("Topo aquífero (T3a)", f"{p_m:.1f} m" if p_m is not None else "—")
+                                            if prev_up.get("aviso_dominio"):
+                                                st.warning(prev_up["aviso_dominio"])
+                                    except Exception:
+                                        pass
                                     st.dataframe(res["inversao"], use_container_width=True)
                             except Exception as e:
                                 st.error(f"Erro: {e}")
@@ -2088,25 +2301,27 @@ Avaliação do potencial aquífero, tipo de aquífero, qualidade da água e prof
 ### Dados em Análise
 - **Sondagens operacionais no painel:** exclusivamente as **SEVs reais de campo** (`SEV01`, `SEV02`, `SEV04` e novas sondagens carregadas), adquiridas com resistivímetro SuperSting R8-IP. (`SEV3` está incompleta nos ficheiros originais e é excluída da inversão).
 - **Conjunto de treino de referência:** 1 500 perfis sintéticos com coordenadas fictícias (semente `42`) utilizados exclusivamente para treinar e testar os modelos de aprendizagem automática.
+- **Conjunto calibrado (A6):** 600 perfis simulados com **geometria de abertura** (AB/2, MN/2) das SEVs reais, ruído realista e inversão livre. Os dados calibrados demonstram melhor proximidade de domínio às SEVs reais (ver Secção 3 do separador Modelos).
 
 ### Modelos Treinados (v3)
-| Tarefa | Descrição | Melhor Modelo no Teste | Alternativas Avaliadas |
-|--------|-----------|------------------------|------------------------|
+| Tarefa | Descrição | Melhor Modelo no Teste v2 | Alternativas Avaliadas |
+|--------|-----------|---------------------------|------------------------|
 | **T1** | Classificação litológica por camada (7 classes) | **Random Forest** (F1 = 0.810, Acc = 90.3%) | XGBoost, SVM |
 | **T2** | Potencial aquífero da sondagem (baixo / médio / alto) | **Random Forest** (F1 = 0.738, Acc = 77.0%) | XGBoost, SVM |
-| **T5** | Tipo de aquífero (livre, semiconfinado, confinado…) | **XGBoost** (F1 = 0.772, Acc = 81.3%) | Random Forest, SVM |
+| **T5** | Tipo de aquífero (livre, semiconfinado, confinado…) | **XGBoost** (F1 = 0.770, Acc = 81.0%) | Random Forest, SVM |
 | **T3a–e** | Profundidades (topo aquífero, nível freático, espessura, argila, substrato) | **Duas Etapas / XGBoost / Random Forest** | SVM, Linha de Base |
-| **T4** | Salinidade da água (SDT mg/L) | **Random Forest** (R² = 0.846) | XGBoost, SVM |
+| **T4** | Salinidade da água (SDT mg/L) | **Random Forest** (R² = 0.846 ctx1 / 0.841 ctx0) | XGBoost, SVM |
+| **T6** | Potencial por camada (AHP PROVISÓRIO / ML) | **Random Forest directo** (Acc = 87.9%) | XGBoost, SVM, Híbrido AHP |
 
 ### Inversão 1D e Verificação de Domínio
 - Formulação exacta de Schlumberger com MN finito e ajuste multi-início, com escolha automática do número de camadas por BIC e representação padronizada em 5 camadas para inferência.
-- A importância por permutação (`importancia_variaveis.csv`) confirma que a resistividade verdadeira (`log10_Resistivity`) e a condutância longitudinal (`Longitudinal_Conductance_S`) governam as previsões.
+- A importância por permutação (`importancia_variaveis.csv`) confirma que a resistividade (`log10_Resistivity` / `log10_rho_3`) e a posição/espessura da camada (`Layer_Index` / `h_3`) governam as previsões.
 
 ### Limitações
 - As SEVs reais possuem **inversão 1D preliminar**, sem confirmação por furos de sondagem em campo.
 - A exactidão medida nos modelos reflecte o conjunto de teste sintético de referência (com coordenadas fictícias).
-- O retreino supervisionado exige dados reais de furos via linha de comando: `python run_all.py --retreinar`.
+- O retreino completo do pipeline após adição de dados reais executa-se via linha de comando: `python run_all.py`.
 
 ---
-*Dashboard Cabo Ledo v3.5 · Novembro 2026 · Foco em SEVs reais · Inversão preliminar*
+*Dashboard Cabo Ledo v3.6 · Novembro 2026 · Foco em SEVs reais · Inversão preliminar*
     """)
