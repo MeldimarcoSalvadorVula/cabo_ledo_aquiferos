@@ -97,3 +97,9 @@ Contagens: tipo de aquífero — livre 735, salino_costeiro 233, calcario 154, s
 
 Regeneração (1 núcleo: ~18 min, por blocos): `for k in 0 1 2 3 4 5; do python src/gerar_calibrado.py . 600 parte $k 6; done; python src/gerar_calibrado.py . 600 final`.
 Experiência de referência: `docs/eval_calibrado.py` (resultados no prompt v3, secção A6).
+
+## 10. Posição geográfica e área de estudo (v3.3)
+* **`data/real/sev_reais_gps.csv`** (SEVs reais; substitui o antigo `..._TEMPLATE`): `Latitude`, `Longitude`, `Cota_m`, `Azimute_graus`, `Azimute_origem`, `Sistema_Referencia`, `Origem_GPS`, `Ponto_do_relatorio`, `Linha_AB2_max_m`, `Observacoes`. **As posições são PROVISÓRIAS e FICTÍCIAS** (`Origem_GPS = ficticio_placeholder`): parti do centro aproximado da localidade de Cabo Ledo (9,650°S; 13,233°E, fonte pública), SEV01 e SEV02 em P01, SEV04 e SEV3_parcial em P02 (1,5 km a sul, valor do relatório v1). Os azimutes vêm do relatório (SEV01 e SEV04 E-W; SEV02 e SEV3 N-S), a confirmar; a correspondência ficheiro ↔ perfil está por confirmar. **Substituir pelo GPS real.**
+* **`data/real/area_estudo.geojson`**: polígono **fictício** (cápsula de 1 km à volta de P01 e P02; `Origem = ficticio_placeholder`). Substituir pelo limite real.
+* `data/_fonte_simulacao/gps_ficticio.csv`: só as 1 500 simuladas (`ficticio_aleatorio`), para uso interno e para a vista opcional "mostrar simuladas" do modo técnico.
+* Ficheiro opcional a fornecer pelo autor: `data/real/limites_administrativos.geojson` (encarte do mapa cartográfico). Nota: fontes públicas divergem sobre se Cabo Ledo é comuna de Quiçama, na província de Luanda, ou município da província de Icolo e Bengo; confirmar antes de rotular o encarte.

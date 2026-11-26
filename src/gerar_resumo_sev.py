@@ -19,6 +19,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import config as C
+from src.geoespacial import carregar_area_estudo, ponto_na_area
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +27,7 @@ logger = logging.getLogger(__name__)
 def gerar_resumo_sev():
     """Gera o ficheiro resultados/resumo_sev.csv com 1500 simuladas + N reais."""
     logger.info("═══ GERAR RESUMO SEV (N5) ═══")
+    area_info = carregar_area_estudo()
 
     sev = pd.read_csv(C.TREINO_SEV)
     cam_sim = pd.read_csv(C.TREINO_CAMADAS)
@@ -65,7 +67,13 @@ def gerar_resumo_sev():
             "Origem": "simulada",
             "Latitude": g_row.get("Latitude", np.nan),
             "Longitude": g_row.get("Longitude", np.nan),
+            "Cota_m": np.nan,
+            "Azimute_graus": np.nan,
+            "Sistema_Referencia": "WGS84",
             "Origem_GPS": g_row.get("Origem_GPS", "ficticio"),
+            "Ponto_do_relatorio": "",
+            "Linha_AB2_max_m": np.nan,
+            "Dentro_da_Area_Estudo": ponto_na_area(g_row.get("Latitude", np.nan), g_row.get("Longitude", np.nan), area_info),
             "AB2_max_m": s.get("AB2_max_m", np.nan),
             "N_pontos": int(npts_sim.get(sid, 0)),
             "Fit_RMS_Percent": round(float(s["Fit_RMS_Percent"]), 2) if pd.notna(s.get("Fit_RMS_Percent")) else np.nan,
@@ -114,7 +122,7 @@ def gerar_resumo_sev():
         inv_5 = pd.read_csv(C.REAIS_INVERSAO_5CAM) if C.REAIS_INVERSAO_5CAM.exists() else pd.DataFrame()
 
         # GPS real: prioridade data/real/sev_reais_gps.csv -> Template
-        gps_real_path = C.DATA_REAL / "sev_reais_gps.csv"
+        gps_real_path = C.REAIS_GPS
         if gps_real_path.exists():
             gps_r = pd.read_csv(gps_real_path)
         elif C.REAIS_GPS_TEMPLATE.exists():
@@ -130,6 +138,7 @@ def gerar_resumo_sev():
             orig_gps = str(g_r.get("Origem_GPS", "pendente")) if len(g_r) > 0 else "pendente"
             lat_v = g_r.get("Latitude", np.nan) if orig_gps.lower() != "pendente" else np.nan
             lon_v = g_r.get("Longitude", np.nan) if orig_gps.lower() != "pendente" else np.nan
+            dentro_area = ponto_na_area(lat_v, lon_v, area_info) if orig_gps.lower() != "pendente" else 0
 
             # Curvas reais QC ok
             ab2_max, n_pts = np.nan, 0
@@ -149,7 +158,13 @@ def gerar_resumo_sev():
                 "Origem": r.get("Origem", "real_campo"),
                 "Latitude": lat_v,
                 "Longitude": lon_v,
+                "Cota_m": g_r.get("Cota_m", np.nan) if len(g_r) > 0 else np.nan,
+                "Azimute_graus": g_r.get("Azimute_graus", np.nan) if len(g_r) > 0 else np.nan,
+                "Sistema_Referencia": g_r.get("Sistema_Referencia", "WGS84") if len(g_r) > 0 else "WGS84",
                 "Origem_GPS": orig_gps,
+                "Ponto_do_relatorio": g_r.get("Ponto_do_relatorio", "") if len(g_r) > 0 else "",
+                "Linha_AB2_max_m": g_r.get("Linha_AB2_max_m", ab2_max) if len(g_r) > 0 else ab2_max,
+                "Dentro_da_Area_Estudo": dentro_area,
                 "AB2_max_m": ab2_max,
                 "N_pontos": n_pts,
                 "Fit_RMS_Percent": rms_v,

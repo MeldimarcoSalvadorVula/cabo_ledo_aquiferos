@@ -42,11 +42,16 @@ TREINO_SEV_CALIBRADO = DATA_TREINO / "treino_sev_calibrado.csv"
 REAIS_CURVAS = DATA_REAL / "sev_reais_curvas.csv"
 REAIS_INVERSAO_PRELIM = DATA_REAL / "sev_reais_inversao_preliminar.csv"
 REAIS_INVERSAO_5CAM = DATA_REAL / "sev_reais_inversao_5camadas.csv"
+REAIS_GPS = DATA_REAL / "sev_reais_gps.csv"
 REAIS_GPS_TEMPLATE = DATA_REAL / "sev_reais_gps_TEMPLATE.csv"
 FUROS_REAIS_TEMPLATE = DATA_REAL / "furos_reais_TEMPLATE.csv"
 FUROS_A_CONFIRMAR = DATA_REAL / "furos_reais_A_CONFIRMAR.csv"
 
-# ── Camadas geográficas opcionais (N2) ──
+# ── Área de estudo e camadas geográficas (v3.3) ──
+AREA_ESTUDO_GEOJSON = DATA_REAL / "area_estudo.geojson"
+LIMITES_ADMIN_GEOJSON = DATA_REAL / "limites_administrativos.geojson"
+UTM_DEFAULT_EPSG = "EPSG:32733"
+ORIGENS_GPS_VALIDAS = ("medido_gps", "digitalizado", "ficticio_placeholder", "pendente")
 COSTA_GEOJSON = DATA_REAL / "costa.geojson"
 LAGOA_GEOJSON = DATA_REAL / "lagoa.geojson"
 GEOLOGIA_GEOJSON = DATA_REAL / "geologia.geojson"
