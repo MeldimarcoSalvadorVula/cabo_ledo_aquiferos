@@ -76,3 +76,24 @@ log10_rho_1..5 · h_1..4 · base_1..4 · S_total_S · T_total_Ohm_m2 · log10_rh
 | `y_Depth_Substrate_Top_m` | Profundidade geológica: topo do folhelho gipsífero (substrato); vazio se não existe |
 
 Contagens: tipo de aquífero — livre 735, salino_costeiro 233, calcario 154, semiconfinado 143, confinado 125, sem_aquifero 110. Regeneração: `python src/gerar_dataset.py extras .` (não altera nenhuma variável de entrada).
+
+## 9. Dados SIMULADOS CALIBRADOS com as SEVs reais (v3): `calibrado_*` e `treino_*_calibrado`
+> Simulados, não reais, **sem rótulos de campo**. Gerados por `src/gerar_calibrado.py` (semente 45). As 3 SEVs reais completas (SEV01, SEV02, SEV04) servem só para calibrar a geometria, o ruído e o modo de inversão; **não são usadas como amostras de treino**.
+
+| Ficheiro | Conteúdo |
+|---|---|
+| `_fonte_simulacao/calibrado_curvas.csv` | 21 471 pontos de curva (600 SEVs `CAL0001…CAL0600`), com a coluna `QC` (ok/outlier, mesmo controlo de qualidade das reais) |
+| `_fonte_simulacao/calibrado_auditoria.csv` | A verdade: cenário, ρ e h verdadeiros, geometria real usada. **Nunca entra no treino** |
+| `treino/treino_camadas_calibrado.csv` | 3 000 camadas (600 × 5), mesmas colunas de `treino_camadas.csv` + `Fonte_Simulacao` |
+| `treino/treino_sev_calibrado.csv` | 600 SEVs, mesmas colunas de `treino_sev.csv` (incluindo os alvos novos) + `Fonte_Simulacao` |
+
+**Como se distinguem dos dados v2** (`Fonte_Simulacao = v3_calibrada_real` contra a v2, que não tem a coluna: ao juntar, preencher `v2_guiada`):
+1. **Geometria real:** cada SEV usa o conjunto de aberturas (AB/2, MN/2) de uma das SEVs reais, com ~8 % de pontos perdidos.
+2. **Ruído real:** 5 % gaussiano; desvios estáticos por MN/2 (8 %; 25 % em MN/2 = 75 m); heterogeneidade lateral suave de 12 %; 5 % de pontos fora de linha. O QC das reais é aplicado antes da inversão.
+3. **Inversão livre** (sem usar a verdade): 3 ou 4 camadas por BIC, dividida em 5 como nas SEVs reais; substrato não resolvido limitado a 20 Ω·m. Ajuste com RMS mediano de 9,3 % (reais: 8 a 14 %).
+4. **Rótulos transferidos por sobreposição:** cada camada invertida recebe a classe, o SDT e o sinal de candidata da camada verdadeira com maior sobreposição de profundidade.
+5. **Cenários:** os 9 originais mais 3 "tipo real" (`tipo_real_arenoso_salobro` 79, `tipo_real_argiloso` 87, `tipo_real_lente_fina` 87), ~45 % do total. Neles a ambiguidade argila / areia salobra / areia salgada é sorteada (≈ 50/50): **são pressupostos do autor do simulador, não conhecimento de campo**.
+6. **Distribuição:** potencial 54 % baixo, 30 % médio, 16 % alto; tipo de aquífero livre 319, salino_costeiro 111, sem_aquifero 71, semiconfinado 36, calcario 33, confinado 30.
+
+Regeneração (1 núcleo: ~18 min, por blocos): `for k in 0 1 2 3 4 5; do python src/gerar_calibrado.py . 600 parte $k 6; done; python src/gerar_calibrado.py . 600 final`.
+Experiência de referência: `docs/eval_calibrado.py` (resultados no prompt v3, secção A6).

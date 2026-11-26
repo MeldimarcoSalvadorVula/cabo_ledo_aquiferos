@@ -63,7 +63,8 @@
     "y_Layer_Class",
     "y_Water_Class",
     "y_SDT_mg_L",
-    "y_Is_Candidate"
+    "y_Is_Candidate",
+    "y_Potencial_Camada"
   ],
   "alvos_sev": [
     "y_Potencial",

@@ -44,6 +44,15 @@ P = {
                "baixo": "restante (inclui sem aquífero e SDT>=3000)",
                "camada_candidata": "areia_agua_doce | areia_agua_salobra | calcario_saturado com SDT<10000",
                "camada_melhor": "maximiza peso_qualidade*espessura; peso: SDT<1000 ->1.0 ; 1000-3000 ->0.5 ; 3000-10000 ->0.2"},
+ "tipos_aquifero": {"aviso": "DEFINICAO DE TRABALHO a rever por hidrogeologo; deriva do cenario simulado (o modelo so reproduz esta logica)",
+                    "mapa_cenario_para_tipo": {"lente_agua_doce": "livre", "aquifero_salobro": "livre", "aquifero_superficial": "livre",
+                                               "sanduiche_doce_argila_salgada": "livre", "argila_superficial": "semiconfinado",
+                                               "aquifero_confinado_profundo": "confinado", "calcario_aquifero": "calcario",
+                                               "cunha_salina": "salino_costeiro", "sem_aquifero": "sem_aquifero"}},
+ "profundidades_derivadas": {"nivel_freatico": "topo da zona saturada (1.a camada com agua). Igual ao nivel freatico em aquiferos livres; em confinados NAO e o nivel piezometrico, que o simulador nao modela. Nos dados simulados coincide com o topo do aquifero sempre que ha aquifero",
+                             "base_aquifero": "topo + espessura da melhor camada produtiva (vazio se nao ha aquifero)",
+                             "topo_argila": "topo da 1.a camada de argila (vazio se nao existe)",
+                             "topo_substrato": "topo do folhelho gipsifero (vazio se nao existe)"},
  "gps_ficticio": {"aviso": "COORDENADAS FICTICIAS (aproximadas a Cabo Ledo). Nao usar para navegacao nem como localizacao real.",
                   "origem_lat_lon_x0_y0": [-9.6600, 13.2300], "x_para_leste_y_para_norte": True,
                   "P01_xy_m": [900, 500], "P02_xy_m": [900, -1000]},
@@ -347,10 +356,36 @@ def gerar_extras(out):
     pj = f"{d}/parametros_simulacao.json"; J = json.load(open(pj)); J["gps_ficticio"] = P["gps_ficticio"]; json.dump(J, open(pj, "w"), ensure_ascii=False, indent=2)
     print("extras OK:", len(gps), "pontos GPS;", len(linhas), "furos simulados")
 
+def acrescentar_alvos(out):
+    """Acrescenta alvos (y_*) a sev_resumo.csv e treino_sev.csv: tipo de aquifero e profundidades geologica/hidrogeologica. Nao altera variaveis de entrada."""
+    d = f"{out}/data/_fonte_simulacao"; t = f"{out}/data/treino"
+    res = pd.read_csv(f"{d}/sev_resumo.csv"); cam = pd.read_csv(f"{d}/sev_camadas.csv"); aud = pd.read_csv(f"{d}/sev_auditoria_simulacao.csv")
+    novos = [c for c in res.columns if c in ("y_Aquifer_Type", "y_Depth_Water_Table_m", "y_Depth_Aquifer_Base_m", "y_Depth_Clay_Top_m", "y_Depth_Substrate_Top_m")]
+    res = res.drop(columns=novos)
+    mapa = P["tipos_aquifero"]["mapa_cenario_para_tipo"]; sat = ("areia_agua_doce", "areia_agua_salobra", "areia_agua_salgada", "calcario_saturado")
+    cls_por_sev = {k: g.sort_values("Layer_Index").y_Layer_Class.tolist() for k, g in cam.groupby("SEV_ID")}
+    linhas = []
+    for _, a in aud.iterrows():
+        sid = a.SEV_ID; cls = cls_por_sev[sid]; h = np.array([a[f"truth_h_{k}"] for k in range(1, 5)]); tops = np.concatenate([[0.0], np.cumsum(h)])
+        first = lambda cond: next((float(tops[k]) for k, c in enumerate(cls) if cond(c)), np.nan)
+        kb = res.loc[res.SEV_ID == sid, "y_Best_Layer_Index"].iloc[0]
+        base = float(tops[int(kb) - 1] + h[int(kb) - 1]) if np.isfinite(kb) and int(kb) <= 4 else np.nan
+        linhas.append(dict(SEV_ID=sid, y_Aquifer_Type=mapa[a.Scenario], y_Depth_Water_Table_m=first(lambda c: c in sat), y_Depth_Aquifer_Base_m=base,
+                           y_Depth_Clay_Top_m=first(lambda c: c == "argila"), y_Depth_Substrate_Top_m=first(lambda c: c == "folhelho_gipsifero")))
+    A = pd.DataFrame(linhas).round(3)
+    res = res.merge(A, on="SEV_ID", how="left"); res.round(4).to_csv(f"{d}/sev_resumo.csv", index=False)
+    ts = pd.read_csv(f"{t}/treino_sev.csv").drop(columns=[c for c in A.columns if c != "SEV_ID" and c in pd.read_csv(f"{t}/treino_sev.csv").columns])
+    ts = ts.merge(A, on="SEV_ID", how="left"); ts.round(5).to_csv(f"{t}/treino_sev.csv", index=False)
+    vj = f"{t}/variaveis.json"; V = json.load(open(vj))
+    V["alvos_sev"] = list(dict.fromkeys(V["alvos_sev"] + ["y_Aquifer_Type", "y_Depth_Water_Table_m", "y_Depth_Aquifer_Base_m", "y_Depth_Clay_Top_m", "y_Depth_Substrate_Top_m"]))
+    json.dump(V, open(vj, "w"), ensure_ascii=False, indent=2)
+    pj = f"{d}/parametros_simulacao.json"; J = json.load(open(pj)); J["tipos_aquifero"] = P["tipos_aquifero"]; J["profundidades_derivadas"] = P["profundidades_derivadas"]; json.dump(J, open(pj, "w"), ensure_ascii=False, indent=2)
+    print("alvos extra OK:", A.y_Aquifer_Type.value_counts().to_dict())
+
 if __name__ == "__main__":
     import os
     if MODO_EXTRAS:
-        gerar_extras(OUT); sys.exit(0)
+        gerar_extras(OUT); acrescentar_alvos(OUT); sys.exit(0)
     os.makedirs(f"{OUT}/data/_fonte_simulacao", exist_ok=True); os.makedirs(f"{OUT}/data/treino", exist_ok=True)
     cv, cam, res, aud = gerar()
     cv.round(4).to_csv(f"{OUT}/data/_fonte_simulacao/sev_curvas.csv", index=False)
@@ -367,4 +402,4 @@ if __name__ == "__main__":
     fl["alvos_sev"] = ["y_Potencial", "y_Has_Aquifer", "y_Best_Layer_Index", "y_Depth_To_Aquifer_Top_m", "y_Water_Quality_Best"]
     json.dump(fl, open(f"{OUT}/data/treino/variaveis.json", "w"), ensure_ascii=False, indent=2)
     print("OK", len(cv), len(cam), len(res))
-    gerar_extras(OUT)
+    gerar_extras(OUT); acrescentar_alvos(OUT)

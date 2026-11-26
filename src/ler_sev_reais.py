@@ -14,11 +14,13 @@ Etiquetas "SEV3.x" dentro de SEV01.stg pertencem à SEV3 (não à SEV01). SEV3 e
 A inversão é automática, multi-início, com MN finito exacto, desvios estáticos por MN/2 (prior 12 %) e escolha de n.º de camadas (3–5) por BIC.
 É apenas orientativa: confirmar em IPI2Win/pyGIMLi e com dados de furos. Resultados com equivalência (não unicidade).
 """
-import sys, os, re, glob
+import sys, os, re, glob, tempfile
+os.environ.setdefault("NUMBA_CACHE_DIR", os.path.join(tempfile.gettempdir(), "numba_cache"))
+os.makedirs(os.environ["NUMBA_CACHE_DIR"], exist_ok=True)
 import numpy as np, pandas as pd, empymod
 from scipy.optimize import least_squares
 
-_f = empymod.filters.key_201_2009(); _B, _J0 = _f.base, _f.j0
+_f = empymod.filters.Hankel().key_201_2009; _B, _J0 = _f.base, _f.j0
 
 def _T(lam, rho, h):
     T = np.full(lam.shape, float(rho[-1]))

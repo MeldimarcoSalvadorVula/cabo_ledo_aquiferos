@@ -31,6 +31,12 @@ GPS_FICTICIO = DATA_FONTE / "gps_ficticio.csv"
 FUROS_SIMULADOS = DATA_FONTE / "furos_simulados.csv"
 PARAMETROS_SIMULACAO = DATA_FONTE / "parametros_simulacao.json"
 SEV_RESUMO = DATA_FONTE / "sev_resumo.csv"
+CALIBRADO_CURVAS = DATA_FONTE / "calibrado_curvas.csv"
+CALIBRADO_AUDITORIA = DATA_FONTE / "calibrado_auditoria.csv"
+
+# ── Ficheiros de treino calibrado (A6) ──
+TREINO_CAMADAS_CALIBRADO = DATA_TREINO / "treino_camadas_calibrado.csv"
+TREINO_SEV_CALIBRADO = DATA_TREINO / "treino_sev_calibrado.csv"
 
 # ── Ficheiros de dados reais ──
 REAIS_CURVAS = DATA_REAL / "sev_reais_curvas.csv"
