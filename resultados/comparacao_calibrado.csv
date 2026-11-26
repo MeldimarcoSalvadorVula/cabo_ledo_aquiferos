@@ -1,0 +1,103 @@
+tarefa,algoritmo,treino,teste,accuracy,f1_macro,kappa,MAE_m,R2,n_teste
+T1_camada,RF,v2,teste_v2,0.9033,0.8095,0.8754,,,1500
+T1_camada,RF,v2,teste_calibrado,0.5517,0.4307,0.4443,,,600
+T1_camada,RF,calibrado,teste_v2,0.7353,0.6053,0.6658,,,1500
+T1_camada,RF,calibrado,teste_calibrado,0.6917,0.5732,0.6159,,,600
+T1_camada,RF,v2+calibrado,teste_v2,0.8973,0.7986,0.8678,,,1500
+T1_camada,RF,v2+calibrado,teste_calibrado,0.7033,0.5721,0.6293,,,600
+T1_camada,XGBoost,v2,teste_v2,0.8933,0.7831,0.8617,,,1500
+T1_camada,XGBoost,v2,teste_calibrado,0.5483,0.422,0.4355,,,600
+T1_camada,XGBoost,calibrado,teste_v2,0.754,0.5369,0.6766,,,1500
+T1_camada,XGBoost,calibrado,teste_calibrado,0.7283,0.5607,0.6493,,,600
+T1_camada,XGBoost,v2+calibrado,teste_v2,0.8933,0.7863,0.8616,,,1500
+T1_camada,XGBoost,v2+calibrado,teste_calibrado,0.7233,0.5718,0.6447,,,600
+T1_camada,SVM,v2,teste_v2,0.8693,0.758,0.8331,,,1500
+T1_camada,SVM,v2,teste_calibrado,0.4183,0.2709,0.2158,,,600
+T1_camada,SVM,calibrado,teste_v2,0.656,0.5474,0.5766,,,1500
+T1_camada,SVM,calibrado,teste_calibrado,0.635,0.5358,0.5555,,,600
+T1_camada,SVM,v2+calibrado,teste_v2,0.87,0.7616,0.8338,,,1500
+T1_camada,SVM,v2+calibrado,teste_calibrado,0.6117,0.4961,0.5237,,,600
+T2_potencial,RF,v2,teste_v2,0.77,0.7383,0.6241,,,300
+T2_potencial,RF,v2,teste_calibrado,0.575,0.5343,0.288,,,120
+T2_potencial,RF,calibrado,teste_v2,0.5733,0.5249,0.3246,,,300
+T2_potencial,RF,calibrado,teste_calibrado,0.6583,0.6271,0.4435,,,120
+T2_potencial,RF,v2+calibrado,teste_v2,0.7567,0.7206,0.6032,,,300
+T2_potencial,RF,v2+calibrado,teste_calibrado,0.6583,0.6123,0.4213,,,120
+T2_potencial,XGBoost,v2,teste_v2,0.7467,0.7105,0.5846,,,300
+T2_potencial,XGBoost,v2,teste_calibrado,0.5833,0.4961,0.2516,,,120
+T2_potencial,XGBoost,calibrado,teste_v2,0.5533,0.4364,0.2302,,,300
+T2_potencial,XGBoost,calibrado,teste_calibrado,0.6083,0.5298,0.3063,,,120
+T2_potencial,XGBoost,v2+calibrado,teste_v2,0.75,0.7172,0.5907,,,300
+T2_potencial,XGBoost,v2+calibrado,teste_calibrado,0.6917,0.641,0.4539,,,120
+T2_potencial,SVM,v2,teste_v2,0.6933,0.657,0.5126,,,300
+T2_potencial,SVM,v2,teste_calibrado,0.5333,0.3523,0.0801,,,120
+T2_potencial,SVM,calibrado,teste_v2,0.52,0.4812,0.2458,,,300
+T2_potencial,SVM,calibrado,teste_calibrado,0.6583,0.6182,0.4395,,,120
+T2_potencial,SVM,v2+calibrado,teste_v2,0.73,0.6972,0.5715,,,300
+T2_potencial,SVM,v2+calibrado,teste_calibrado,0.625,0.5847,0.3829,,,120
+T5_tipo_aquifero,XGBoost,v2,teste_v2,0.81,0.7698,0.7269,,,300
+T5_tipo_aquifero,XGBoost,v2,teste_calibrado,0.45,0.1992,0.1893,,,120
+T5_tipo_aquifero,XGBoost,calibrado,teste_v2,0.5267,0.2461,0.1869,,,300
+T5_tipo_aquifero,XGBoost,calibrado,teste_calibrado,0.6083,0.3928,0.3502,,,120
+T5_tipo_aquifero,XGBoost,v2+calibrado,teste_v2,0.8333,0.7921,0.7574,,,300
+T5_tipo_aquifero,XGBoost,v2+calibrado,teste_calibrado,0.5833,0.3178,0.3069,,,120
+T5_tipo_aquifero,RF,v2,teste_v2,0.7567,0.7239,0.6731,,,300
+T5_tipo_aquifero,RF,v2,teste_calibrado,0.3583,0.2116,0.1663,,,120
+T5_tipo_aquifero,RF,calibrado,teste_v2,0.4933,0.3715,0.3184,,,300
+T5_tipo_aquifero,RF,calibrado,teste_calibrado,0.5083,0.3387,0.3173,,,120
+T5_tipo_aquifero,RF,v2+calibrado,teste_v2,0.7667,0.7325,0.686,,,300
+T5_tipo_aquifero,RF,v2+calibrado,teste_calibrado,0.4917,0.333,0.2872,,,120
+T5_tipo_aquifero,SVM,v2,teste_v2,0.74,0.7085,0.6361,,,300
+T5_tipo_aquifero,SVM,v2,teste_calibrado,0.5583,0.1908,0.1284,,,120
+T5_tipo_aquifero,SVM,calibrado,teste_v2,0.45,0.3623,0.2728,,,300
+T5_tipo_aquifero,SVM,calibrado,teste_calibrado,0.5333,0.4021,0.3373,,,120
+T5_tipo_aquifero,SVM,v2+calibrado,teste_v2,0.7467,0.7216,0.6598,,,300
+T5_tipo_aquifero,SVM,v2+calibrado,teste_calibrado,0.475,0.3151,0.2201,,,120
+T6_potencial_camada,RF,v2,teste_v2,0.8793,0.875,0.8132,,,1500
+T6_potencial_camada,RF,v2,teste_calibrado,0.6683,0.6669,0.4977,,,600
+T6_potencial_camada,RF,calibrado,teste_v2,0.7947,0.7635,0.6734,,,1500
+T6_potencial_camada,RF,calibrado,teste_calibrado,0.745,0.7411,0.6111,,,600
+T6_potencial_camada,RF,v2+calibrado,teste_v2,0.88,0.8756,0.8139,,,1500
+T6_potencial_camada,RF,v2+calibrado,teste_calibrado,0.7267,0.7263,0.5873,,,600
+T6_potencial_camada,XGBoost,v2,teste_v2,0.8787,0.8738,0.8106,,,1500
+T6_potencial_camada,XGBoost,v2,teste_calibrado,0.6817,0.6631,0.5049,,,600
+T6_potencial_camada,XGBoost,calibrado,teste_v2,0.7427,0.7062,0.5815,,,1500
+T6_potencial_camada,XGBoost,calibrado,teste_calibrado,0.7333,0.7276,0.5905,,,600
+T6_potencial_camada,XGBoost,v2+calibrado,teste_v2,0.8773,0.8719,0.8081,,,1500
+T6_potencial_camada,XGBoost,v2+calibrado,teste_calibrado,0.7333,0.7256,0.5905,,,600
+T3a_profundidade,XGBoost,v2,teste_v2,,,,4.142,0.7379,224
+T3a_profundidade,XGBoost,v2,teste_calibrado,,,,13.145,-0.7633,81
+T3a_profundidade,XGBoost,calibrado,teste_v2,,,,8.703,0.2006,224
+T3a_profundidade,XGBoost,calibrado,teste_calibrado,,,,6.532,0.3036,81
+T3a_profundidade,XGBoost,v2+calibrado,teste_v2,,,,4.365,0.7355,224
+T3a_profundidade,XGBoost,v2+calibrado,teste_calibrado,,,,6.8,0.2421,81
+T3b_Nível freático,RF,v2,teste_v2,,,,4.328,0.6198,283
+T3b_Nível freático,RF,v2,teste_calibrado,,,,15.889,-0.0517,104
+T3b_Nível freático,RF,calibrado,teste_v2,,,,7.918,0.2368,283
+T3b_Nível freático,RF,calibrado,teste_calibrado,,,,12.162,0.0474,104
+T3b_Nível freático,RF,v2+calibrado,teste_v2,,,,4.382,0.6589,283
+T3b_Nível freático,RF,v2+calibrado,teste_calibrado,,,,12.245,0.0639,104
+T3c_Espessura do aquífero,XGBoost,v2,teste_v2,,,,4.439,0.7627,224
+T3c_Espessura do aquífero,XGBoost,v2,teste_calibrado,,,,22.154,-0.628,81
+T3c_Espessura do aquífero,XGBoost,calibrado,teste_v2,,,,12.057,-0.432,224
+T3c_Espessura do aquífero,XGBoost,calibrado,teste_calibrado,,,,14.446,0.3249,81
+T3c_Espessura do aquífero,XGBoost,v2+calibrado,teste_v2,,,,4.872,0.7355,224
+T3c_Espessura do aquífero,XGBoost,v2+calibrado,teste_calibrado,,,,13.39,0.3841,81
+T3d_Topo da argila,RF,v2,teste_v2,,,,4.934,0.7832,268
+T3d_Topo da argila,RF,v2,teste_calibrado,,,,22.749,-0.4051,100
+T3d_Topo da argila,RF,calibrado,teste_v2,,,,13.296,0.0332,268
+T3d_Topo da argila,RF,calibrado,teste_calibrado,,,,15.664,0.293,100
+T3d_Topo da argila,RF,v2+calibrado,teste_v2,,,,5.418,0.748,268
+T3d_Topo da argila,RF,v2+calibrado,teste_calibrado,,,,16.317,0.2484,100
+T3e_Topo do substrato,RF,v2,teste_v2,,,,14.855,0.7102,278
+T3e_Topo do substrato,RF,v2,teste_calibrado,,,,85.07,-1.5993,114
+T3e_Topo do substrato,RF,calibrado,teste_v2,,,,33.18,-0.1552,278
+T3e_Topo do substrato,RF,calibrado,teste_calibrado,,,,43.768,0.3575,114
+T3e_Topo do substrato,RF,v2+calibrado,teste_v2,,,,15.83,0.686,278
+T3e_Topo do substrato,RF,v2+calibrado,teste_calibrado,,,,44.81,0.3172,114
+T4_salinidade,RF,v2,teste_v2,,,,2797.67,0.8405,353
+T4_salinidade,RF,v2,teste_calibrado,,,,4073.853,0.461,184
+T4_salinidade,RF,calibrado,teste_v2,,,,3683.591,0.7596,353
+T4_salinidade,RF,calibrado,teste_calibrado,,,,2768.023,0.7343,184
+T4_salinidade,RF,v2+calibrado,teste_v2,,,,2828.414,0.839,353
+T4_salinidade,RF,v2+calibrado,teste_calibrado,,,,2855.814,0.7193,184

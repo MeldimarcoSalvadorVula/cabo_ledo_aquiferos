@@ -29,10 +29,11 @@ class Predictor:
             self.info = json.load(f)
 
         self.modelos = {}
-        for nome, meta in self.info.get("modelos", {}).items():
-            path = C.DIR_MODELOS / meta["ficheiro"]
-            if path.exists():
-                self.modelos[nome] = joblib.load(path)
+        for seccao in ("modelos", "modelos_v2cal"):
+            for nome, meta in self.info.get(seccao, {}).items():
+                path = C.DIR_MODELOS / meta["ficheiro"]
+                if path.exists():
+                    self.modelos[nome] = joblib.load(path)
 
         # LabelEncoders
         le_path = C.DIR_MODELOS / "label_encoders.joblib"
@@ -57,7 +58,8 @@ class Predictor:
             return {"classe": "indisponível", "confianca": 0.0, "incerto": True}
 
         le = self.label_encoders.get("camada")
-        probas = modelo.predict_proba(X)
+        X_arr = X.values if hasattr(X, "values") else X
+        probas = modelo.predict_proba(X_arr)
         idx = np.argmax(probas, axis=1)
         confianca = np.max(probas, axis=1)
 
@@ -87,7 +89,8 @@ class Predictor:
             return {"classe": "indisponível", "confianca": 0.0, "incerto": True}
 
         le = self.label_encoders.get("potencial")
-        probas = modelo.predict_proba(X)
+        X_arr = X.values if hasattr(X, "values") else X
+        probas = modelo.predict_proba(X_arr)
         idx = np.argmax(probas, axis=1)
         confianca = np.max(probas, axis=1)
 
@@ -112,7 +115,8 @@ class Predictor:
         if modelo is None:
             return {"profundidade_m": None, "metodo": "indisponível"}
 
-        pred = modelo.predict(X)
+        X_arr = X.values if hasattr(X, "values") else X
+        pred = modelo.predict(X_arr)
         return {
             "profundidade_m": pred,
             "metodo": "XGBoost directo"
@@ -156,29 +160,9 @@ class Predictor:
 
 
 def prever_sev_formulario(inversao_df: pd.DataFrame) -> dict:
-    """
-    Faz previsões para uma SEV a partir do DataFrame de inversão em 5 camadas.
+    """Faz previsões para uma SEV a partir do DataFrame de inversão em 5 camadas."""
+    from src.features import construir_features_reais, get_feature_lists
 
-    Usado no fluxo de upload: o utilizador preenche ou carrega a inversão e
-    este função devolve potencial, tipo de aquífero e profundidades estimadas.
-
-    Parâmetros
-    ----------
-    inversao_df : DataFrame
-        DataFrame com colunas Layer_Index (1–5), True_Resistivity_Ohm_m,
-        Layer_Top_Depth_m, Layer_Bottom_Depth_m.
-
-    Devolve
-    -------
-    dict com:
-        "potencial"      : str (alto/medio/baixo)
-        "confianca"      : float
-        "tipo_aquifero"  : str
-        "profundidade_m" : float ou None
-        "incerto"        : bool
-        "aviso_dominio"  : str ou None
-        "erro"           : str ou None
-    """
     try:
         pred = Predictor()
     except FileNotFoundError as exc:
@@ -189,15 +173,14 @@ def prever_sev_formulario(inversao_df: pd.DataFrame) -> dict:
             "erro": str(exc),
         }
 
-    # Construir vector de features (5 camadas → 10 features: rho1..5, h1..4 + ?)
     try:
-        inv = inversao_df.sort_values("Layer_Index").reset_index(drop=True)
-        rho_cols = {f"rho_{i+1}": float(inv.at[i, "True_Resistivity_Ohm_m"]) for i in range(min(5, len(inv)))}
-        h_cols = {f"h_{i+1}": float(inv.at[i, "Layer_Bottom_Depth_m"] - inv.at[i, "Layer_Top_Depth_m"])
-                  for i in range(min(4, len(inv)))
-                  if pd.notna(inv.at[i, "Layer_Bottom_Depth_m"])}
-        feat = {**rho_cols, **h_cols}
-        X = pd.DataFrame([feat])
+        inv = inversao_df.copy()
+        if "SEV_ID" not in inv.columns:
+            inv["SEV_ID"] = "FORM_SEV"
+        _, df_sev = construir_features_reais(inv, curvas_df=None, excluir_parciais=False)
+        fl = get_feature_lists()
+        X_df = df_sev[fl["sev_base"]]
+        rhos = inv["True_Resistivity_Ohm_m"].astype(float).tolist()
     except Exception as exc:
         return {
             "potencial": "indisponível", "confianca": 0.0,
@@ -206,29 +189,44 @@ def prever_sev_formulario(inversao_df: pd.DataFrame) -> dict:
             "erro": f"Erro ao construir features: {exc}",
         }
 
-    # Previsão de potencial (T2)
-    res_pot = pred.prever_potencial(X)
-    classe = res_pot.get("classe")
-    if isinstance(classe, np.ndarray):
-        classe = classe[0]
-    confianca = float(res_pot.get("confianca", 0))
-    if isinstance(confianca, np.ndarray):
-        confianca = float(confianca[0])
-    incerto = bool(res_pot.get("incerto", True))
-    if isinstance(incerto, np.ndarray):
-        incerto = bool(incerto[0])
+    # Previsão de potencial (T2 v2+calibrado prioritário, ctx0)
+    m_t2 = (
+        pred.modelos.get("T2_potencial_v2cal_cal")
+        or pred.modelos.get("T2_potencial_v2cal")
+        or pred.modelos.get("T2_rf_ctx0_cal")
+        or pred.modelos.get("T2_rf_ctx0")
+    )
+    le_pot = pred.label_encoders.get("potencial")
+    if m_t2 is not None:
+        probas2 = m_t2.predict_proba(X_df.values)
+        idx2 = int(np.argmax(probas2, axis=1)[0])
+        classe = le_pot.inverse_transform([idx2])[0] if le_pot else idx2
+        confianca = float(np.max(probas2, axis=1)[0])
+        incerto = bool(confianca < C.LIMIAR_CONFIANCA)
+    else:
+        classe, confianca, incerto = "indisponível", 0.0, True
 
-    # Previsão de profundidade (T3)
-    res_prof = pred.prever_profundidade(X)
-    profundidade = res_prof.get("profundidade_m")
-    if isinstance(profundidade, np.ndarray) and len(profundidade) > 0:
-        profundidade = float(profundidade[0])
-    elif profundidade is not None:
-        profundidade = float(profundidade)
+    # T5 Tipo aquífero
+    tipo_aq = "indisponível"
+    m_t5 = pred.modelos.get("T5_tipo_aquifero_v2cal") or pred.modelos.get("T5_xgb") or pred.modelos.get("T5_rf")
+    le_t5 = pred.label_encoders.get("tipo_aquifero")
+    if m_t5 is not None:
+        p5 = m_t5.predict(X_df.values)
+        tipo_aq = str(le_t5.inverse_transform(p5)[0]) if le_t5 else str(p5[0])
 
-    # Aviso de domínio (simplificado: fora do intervalo de rho treinado)
+    # Profundidade (T3a ctx0: v2+calibrado prioritário, depois T3a_xgb/T3a_rf)
+    profundidade = None
+    m_t3 = (
+        pred.modelos.get("T3a_v2cal")
+        or pred.modelos.get("T3a_xgb_ctx0")
+        or pred.modelos.get("T3a_xgb")
+        or pred.modelos.get("T3a_rf")
+    )
+    if m_t3 is not None:
+        profundidade = float(max(0.0, m_t3.predict(X_df.values)[0]))
+
     aviso_dominio = None
-    rho_max = max(rho_cols.values(), default=0)
+    rho_max = max(rhos, default=0)
     if rho_max > 2500 or rho_max < 1:
         aviso_dominio = (
             "⚠️ Resistividade fora do domínio de treino. "
@@ -236,9 +234,9 @@ def prever_sev_formulario(inversao_df: pd.DataFrame) -> dict:
         )
 
     return {
-        "potencial": classe or "indisponível",
+        "potencial": str(classe or "indisponível"),
         "confianca": confianca,
-        "tipo_aquifero": "indisponível",  # T5 requer mais features; expansão futura
+        "tipo_aquifero": tipo_aq,
         "profundidade_m": profundidade,
         "incerto": incerto,
         "aviso_dominio": aviso_dominio,

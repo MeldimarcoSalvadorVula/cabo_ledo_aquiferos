@@ -1,3 +1,5 @@
 modelo,MAE_log10_SDT,accuracy_classe_agua
 T4_rf,0.2335,0.7932
-T4_xgb,0.2438,0.796
+T4_xgb,0.2391,0.7989
+T4_rf_ctx0,0.2365,0.7904
+T4_xgb_ctx0,0.2428,0.7734

@@ -1,269 +1,252 @@
 # -*- coding: utf-8 -*-
-"""prever_reais.py — Previsões sobre SEVs reais (A4).
+"""prever_reais.py — Previsões finais nas SEVs reais de campo (A4 + A6 + N4 + N8 + C2).
 
-Aplica os modelos treinados às SEVs reais (inversão de 5 camadas).
-Grava resultados/previsoes_sev_reais.csv.
-Nunca calcula exactidão (não há verdade de campo).
+Usa:
+  - Features exactas via src/features.construir_features_reais() (sem contexto geográfico).
+  - Modelos finais treinados em v2 + calibrado (modelos/v2cal/), sem verdade de campo.
+  - Intervalos quantílicos proporcionais CV truncados em 0 para profundidades T3a–e (N4/C2).
+  - Pipeline híbrido AHP multicritério (PROVISORIO) + intervalo de transmissividade T = K*b (N8).
+  - Grava resultados/previsoes_sev_reais.csv e resultados/previsoes_camadas_reais.csv.
+  - Nunca calcula exactidão sobre SEVs reais.
 """
 import logging
-import json
+from pathlib import Path
+import sys
+
+import joblib
 import numpy as np
 import pandas as pd
-import joblib
-from pathlib import Path
 
-import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import config as C
-from src.features import get_feature_lists
+from src.features import construir_features_reais, get_feature_lists
+from src.potencial_ahp import pipeline_hibrido_ahp
 
 logger = logging.getLogger(__name__)
 
 
+def calcular_intervalo_profundidade(pred_m: float, row_iv: pd.Series | dict) -> tuple[float, float]:
+    """Calcula intervalo 80% de CV truncado em 0 e proporcional quando profundidade é pequena (N4/C2)."""
+    if not np.isfinite(pred_m):
+        return np.nan, np.nan
+    pred_m = max(0.0, float(pred_m))
+    q10 = float(row_iv.get("q10_m", -5.0))
+    q90 = float(row_iv.get("q90_m", 5.0))
+    r10 = float(row_iv.get("r10_prop", 0.70))
+    r90 = float(row_iv.get("r90_prop", 1.30))
+
+    # Se profundidade pequena (< 2 * largura ou < 15 m), escalar proporcionalmente
+    d_trans = max(2.0 * max(abs(q10), abs(q90)), 15.0)
+    if pred_m < d_trans:
+        lo_prop = pred_m * r10
+        hi_prop = pred_m * r90
+        w = pred_m / d_trans
+        lo = w * (pred_m + q10) + (1.0 - w) * lo_prop
+        hi = w * (pred_m + q90) + (1.0 - w) * hi_prop
+    else:
+        lo = pred_m + q10
+        hi = pred_m + q90
+
+    lo = max(0.0, round(float(lo), 1))
+    hi = max(lo, round(float(hi), 1))
+    return lo, hi
+
+
+def _carregar_modelo_preferido(*caminhos: Path):
+    """Carrega o primeiro ficheiro .joblib existente da lista."""
+    for p in caminhos:
+        if p.exists():
+            return joblib.load(p), p.name
+    return None, None
+
+
 def _preparar_features_reais():
-    """Prepara features para SEVs reais a partir da inversão de 5 camadas.
-
-    Lê sev_reais_inversao_5camadas.csv e gera as mesmas features SEV
-    que o pipeline de treino.
-    """
-    fl = get_feature_lists()
+    """Prepara features de SEVs reais usando exactamente src/features.py (A4)."""
     inv5 = pd.read_csv(C.REAIS_INVERSAO_5CAM)
-
-    # Excluir SEV3_parcial se presente
-    inv5 = inv5[inv5["SEV_ID"] != "SEV3_parcial"].copy()
-
-    sevs_reais = inv5["SEV_ID"].unique()
-    records = []
-
-    for sev_id in sevs_reais:
-        sub = inv5[inv5["SEV_ID"] == sev_id].sort_values("Layer_Index")
-        if len(sub) != 5:
-            logger.warning("SEV %s tem %d camadas, esperadas 5 — ignorada", sev_id, len(sub))
-            continue
-
-        rho = sub["True_Resistivity_Ohm_m"].values
-        h = sub["Layer_Bottom_Depth_m"].values - sub["Layer_Top_Depth_m"].values
-        h[-1] = 200  # substrato: espessura artificial (mesmo que no treino)
-        depths_top = sub["Layer_Top_Depth_m"].values
-        depths_bot = sub["Layer_Bottom_Depth_m"].values
-
-        # Fit_RMS_Percent do ajuste
-        rms = sub["RMS_ajuste_pct"].values[0] if "RMS_ajuste_pct" in sub.columns else 10.0
-
-        rec = {"SEV_ID": sev_id}
-
-        # Features SEV base (log10_rho_1..5, h_1..4, base_1..4, etc.)
-        for i in range(5):
-            rec[f"log10_rho_{i+1}"] = np.log10(max(rho[i], 0.1))
-        for i in range(4):
-            rec[f"h_{i+1}"] = float(h[i])
-        for i in range(4):
-            rec[f"base_{i+1}"] = float(depths_bot[i]) if np.isfinite(depths_bot[i]) else float(depths_top[i] + h[i])
-
-        # S_total e T_total
-        s_total = sum(h[i] / max(rho[i], 0.01) for i in range(5))
-        t_total = sum(h[i] * rho[i] for i in range(5))
-        rec["S_total_S"] = s_total
-        rec["T_total_Ohm_m2"] = t_total
-
-        # Rho longitudinal e transversal
-        h_sum = sum(h)
-        rec["log10_rho_L"] = np.log10(max(h_sum / s_total, 0.01)) if s_total > 0 else 0
-        rec["log10_rho_T"] = np.log10(max(t_total / h_sum, 0.01)) if h_sum > 0 else 0
-
-        # Anisotropy
-        rho_T_val = t_total / h_sum if h_sum > 0 else 1
-        rho_L_val = h_sum / s_total if s_total > 0 else 1
-        rec["Anisotropy_lambda"] = np.sqrt(max(rho_T_val / max(rho_L_val, 0.01), 0.01))
-
-        # Idx min/max rho
-        rec["Idx_Min_Rho"] = int(np.argmin(rho)) + 1
-        rec["Idx_Max_Rho"] = int(np.argmax(rho)) + 1
-        rec["log10_rho_min"] = np.log10(max(np.min(rho), 0.1))
-        rec["log10_rho_max"] = np.log10(max(np.max(rho), 0.1))
-
-        # Curve type code (simplificado)
-        # A, H, K, Q → baseado em perfil de 3 camadas centrais
-        if rho[1] < rho[0] and rho[1] < rho[2]:
-            ctype = 1  # H
-        elif rho[1] > rho[0] and rho[1] > rho[2]:
-            ctype = 2  # K
-        elif rho[0] > rho[1] > rho[2]:
-            ctype = 3  # Q
-        else:
-            ctype = 0  # A
-        rec["Curve_Type_Code"] = ctype
-
-        # Curva aparente: usar dados QC ok
-        curvas = pd.read_csv(C.REAIS_CURVAS)
-        curvas_sev = curvas[(curvas["SEV_ID"] == sev_id) & (curvas["QC"] == "ok")]
-        if len(curvas_sev) > 0:
-            rhoa = curvas_sev["Apparent_Resistivity_Ohm_m"].values
-            rec["log10_rhoa_min"] = np.log10(max(np.min(rhoa), 0.1))
-            rec["log10_rhoa_max"] = np.log10(max(np.max(rhoa), 0.1))
-            rec["log10_rhoa_last"] = np.log10(max(rhoa[-1], 0.1))
-            # Slope tail: último 25% dos pontos
-            n_tail = max(len(rhoa) // 4, 2)
-            ab2_tail = curvas_sev["AB_2_m"].values[-n_tail:]
-            rhoa_tail = rhoa[-n_tail:]
-            if len(ab2_tail) >= 2 and ab2_tail[-1] > ab2_tail[0]:
-                slope = (np.log10(rhoa_tail[-1]) - np.log10(rhoa_tail[0])) / \
-                        (np.log10(ab2_tail[-1]) - np.log10(ab2_tail[0]))
-            else:
-                slope = 0.0
-            rec["Slope_Tail_rhoa"] = slope
-        else:
-            rec["log10_rhoa_min"] = 0
-            rec["log10_rhoa_max"] = 0
-            rec["log10_rhoa_last"] = 0
-            rec["Slope_Tail_rhoa"] = 0
-
-        rec["Fit_RMS_Percent"] = rms
-        records.append(rec)
-
-    df = pd.DataFrame(records)
-    logger.info("Features reais: %d SEVs × %d colunas", *df.shape)
-    return df
+    curvas = pd.read_csv(C.REAIS_CURVAS) if C.REAIS_CURVAS.exists() else None
+    _, df_sev = construir_features_reais(inv5, curvas, excluir_parciais=True)
+    return df_sev
 
 
 def prever_reais(dominio_df=None):
-    """Aplica modelos treinados às SEVs reais.
-
-    Parâmetros
-    ----------
-    dominio_df : DataFrame com SEV_ID, Dentro_do_dominio (de dominio.py)
+    """Aplica modelos finais (v2+calibrado, sem contexto) às SEVs reais.
 
     Retorna DataFrame e grava em resultados/previsoes_sev_reais.csv.
     """
     fl = get_feature_lists()
     feats_sev = fl["sev_base"]
+    feats_cam = fl["camadas_base"]
 
-    # Preparar features
-    df_feat = _preparar_features_reais()
+    inv5 = pd.read_csv(C.REAIS_INVERSAO_5CAM)
+    curvas = pd.read_csv(C.REAIS_CURVAS) if C.REAIS_CURVAS.exists() else None
+    df_cam_feat, df_feat = construir_features_reais(inv5, curvas, excluir_parciais=True)
+
     if len(df_feat) == 0:
         logger.warning("Sem SEVs reais para prever")
         return pd.DataFrame()
 
-    # Verificar que temos todas as features necessárias
     missing = [f for f in feats_sev if f not in df_feat.columns]
     if missing:
         logger.error("Features em falta para previsão: %s", missing)
         return pd.DataFrame()
 
     X = df_feat[feats_sev].values
+    v2c_dir = C.DIR_MODELOS / "v2cal"
 
-    resultados = []
-    for _, row in df_feat.iterrows():
-        rec = {
-            "SEV_ID": row["SEV_ID"],
-            "Origem": "real_campo",
-            "Nota": C.ETIQUETA_REAL,
-        }
-        resultados.append(rec)
+    df_res = pd.DataFrame({
+        "SEV_ID": df_feat["SEV_ID"].values,
+        "Origem": "real_campo",
+        "Nota": C.ETIQUETA_REAL,
+    })
 
-    df_res = pd.DataFrame(resultados)
-
-    # ── T2: Potencial ──
     le_path = C.DIR_MODELOS / "label_encoders.joblib"
-    if le_path.exists():
-        les = joblib.load(le_path)
-        le_pot = les.get("potencial")
+    les = joblib.load(le_path) if le_path.exists() else {}
 
-        m_t2 = None
-        for nome in ["T2_rf_ctx0_cal", "T2_rf_ctx0"]:
-            p = C.DIR_MODELOS / f"{nome}.joblib"
-            if p.exists():
-                m_t2 = joblib.load(p)
-                break
+    # ── T1 (para perfil e híbrido AHP) ──
+    m_t1, m_t1_nome = _carregar_modelo_preferido(
+        v2c_dir / "T1_camada_v2cal_cal.joblib",
+        v2c_dir / "T1_camada_v2cal.joblib",
+        C.DIR_MODELOS / "T1_rf_ctx0_cal.joblib",
+        C.DIR_MODELOS / "T1_rf_ctx0.joblib",
+    )
 
-        if m_t2 and le_pot:
-            pred = m_t2.predict(X)
-            pred_names = le_pot.inverse_transform(pred)
-            try:
-                probas = m_t2.predict_proba(X)
-                conf = np.max(probas, axis=1)
-            except Exception:
-                conf = np.full(len(pred), np.nan)
-
-            df_res["pred_potencial"] = pred_names
-            df_res["confianca_potencial"] = np.round(conf, 3)
-            df_res["incerto_potencial"] = conf < C.LIMIAR_CONFIANCA
+    # ── T2: Potencial (v2+calibrado prioritário) ──
+    m_t2, m_t2_nome = _carregar_modelo_preferido(
+        v2c_dir / "T2_potencial_v2cal_cal.joblib",
+        v2c_dir / "T2_potencial_v2cal.joblib",
+        C.DIR_MODELOS / "T2_rf_ctx0_cal.joblib",
+        C.DIR_MODELOS / "T2_rf_ctx0.joblib",
+    )
+    le_pot = les.get("potencial")
+    if m_t2 and le_pot:
+        pred = m_t2.predict(X)
+        pred_names = le_pot.inverse_transform(pred)
+        try:
+            conf = np.max(m_t2.predict_proba(X), axis=1)
+        except Exception:
+            conf = np.full(len(pred), np.nan)
+        df_res["pred_potencial"] = pred_names
+        df_res["confianca_potencial"] = np.round(conf, 3)
+        df_res["incerto_potencial"] = conf < C.LIMIAR_CONFIANCA
+        df_res["modelo_T2"] = m_t2_nome
 
     # ── T5: Tipo de aquífero ──
-    for nome in ["T5_rf", "T5_xgb"]:
-        p = C.DIR_MODELOS / f"{nome}.joblib"
-        if p.exists():
-            m_t5 = joblib.load(p)
-            pred = m_t5.predict(X)
-            try:
-                probas = m_t5.predict_proba(X)
-                conf = np.max(probas, axis=1)
-            except Exception:
-                conf = np.full(len(pred), np.nan)
+    m_t5, m_t5_nome = _carregar_modelo_preferido(
+        v2c_dir / "T5_tipo_aquifero_v2cal.joblib",
+        C.DIR_MODELOS / "T5_xgb.joblib",
+        C.DIR_MODELOS / "T5_rf.joblib",
+    )
+    le_tipo = les.get("tipo_aquifero")
+    if m_t5:
+        pred = m_t5.predict(X)
+        try:
+            conf = np.max(m_t5.predict_proba(X), axis=1)
+        except Exception:
+            conf = np.full(len(pred), np.nan)
+        df_res["pred_tipo_aquifero"] = le_tipo.inverse_transform(pred) if le_tipo else pred
+        df_res["confianca_tipo"] = np.round(conf, 3)
+        df_res["modelo_T5"] = m_t5_nome
 
-            # Se o modelo usou LabelEncoder
-            le_tipo = None
-            if le_path.exists():
-                les = joblib.load(le_path)
-                le_tipo = les.get("tipo_aquifero")
-            if le_tipo:
-                pred_names = le_tipo.inverse_transform(pred)
-            else:
-                pred_names = pred
+    # ── T3a–e: Profundidades (ctx0 v2+calibrado + intervalos quantílicos CV) ──
+    iv_path = C.DIR_RESULTADOS / "intervalos_profundidade_cv.csv"
+    iv_map = {}
+    if iv_path.exists():
+        df_iv = pd.read_csv(iv_path)
+        iv_map = {r["tarefa"]: r for _, r in df_iv.iterrows()}
 
-            df_res["pred_tipo_aquifero"] = pred_names
-            df_res["confianca_tipo"] = np.round(conf, 3)
-            break  # usar o primeiro encontrado
-
-    # ── T4: Qualidade da água (na melhor camada) ──
-    feats_cam = fl["camadas_base"]
-    inv5 = pd.read_csv(C.REAIS_INVERSAO_5CAM)
-    inv5 = inv5[inv5["SEV_ID"] != "SEV3_parcial"]
-
-    for nome in ["T4_xgb", "T4_rf"]:
-        p = C.DIR_MODELOS / f"{nome}.joblib"
-        if p.exists():
-            m_t4 = joblib.load(p)
-            # Preparar features por camada para cada SEV real
-            pred_agua = {}
-            for sev_id in df_feat["SEV_ID"].unique():
-                sub = inv5[inv5["SEV_ID"] == sev_id].sort_values("Layer_Index")
-                if len(sub) != 5:
-                    continue
-                # Construir features de camada (simplificado)
-                # Usar o log10_Resistivity como a feature principal
-                for _, layer in sub.iterrows():
-                    li = int(layer["Layer_Index"])
-                    rho = layer["True_Resistivity_Ohm_m"]
-                    # Classificar como "doce" se rho > 50, etc (simplificado)
-                    if rho < 5:
-                        pred_agua[sev_id] = "salgada"
-                    elif rho < 20:
-                        pred_agua[sev_id] = "salobra"
-                    else:
-                        if sev_id not in pred_agua:
-                            pred_agua[sev_id] = "doce"
-            df_res["pred_qualidade_agua"] = df_res["SEV_ID"].map(pred_agua)
-            break
-
-    # ── T3: Profundidades ──
     for task_key, task_info in C.TAREFAS_PROFUNDIDADE.items():
-        nome_modelo = f"{task_key}_xgb"
-        p = C.DIR_MODELOS / f"{nome_modelo}.joblib"
-        if p.exists():
-            m = joblib.load(p)
-            try:
-                pred = m.predict(X)
-                df_res[f"pred_{task_info['alvo']}"] = np.round(pred, 1)
-            except Exception as e:
-                logger.warning("Erro ao prever %s: %s", task_key, e)
-
-    # ── Domínio ──
-    if dominio_df is not None:
-        df_res = df_res.merge(
-            dominio_df[["SEV_ID", "distancia", "limiar", "Dentro_do_dominio", "vizinhos_30_cenarios"]],
-            on="SEV_ID", how="left"
+        m_t3, _ = _carregar_modelo_preferido(
+            v2c_dir / f"{task_key}_v2cal.joblib",
+            C.DIR_MODELOS / f"{task_key}_xgb_ctx0.joblib",
+            C.DIR_MODELOS / f"{task_key}_xgb.joblib",
+            C.DIR_MODELOS / f"{task_key}_rf.joblib",
         )
+        col_out = f"pred_{task_info['alvo']}"
+        if m_t3 is not None:
+            preds = np.clip(m_t3.predict(X), 0.0, None)
+            df_res[col_out] = np.round(preds, 1)
+            if task_key in iv_map:
+                los, his = [], []
+                for pv in preds:
+                    lo, hi = calcular_intervalo_profundidade(pv, iv_map[task_key])
+                    los.append(lo)
+                    his.append(hi)
+                df_res[f"{col_out}_ic_min"] = los
+                df_res[f"{col_out}_ic_max"] = his
+
+    # Base prevista e profundidade de furo sugerida (só se potencial médio/alto — N4)
+    if "pred_y_Depth_To_Aquifer_Top_m" in df_res.columns and "pred__espessura_aquifero" in df_res.columns:
+        base_calc = np.round(df_res["pred_y_Depth_To_Aquifer_Top_m"] + df_res["pred__espessura_aquifero"], 1)
+        df_res["pred_base_aquifero_m"] = base_calc
+        mask_sug = df_res["pred_potencial"].astype(str).str.lower().isin(["medio", "alto"])
+        df_res["profundidade_furo_sugerida_m"] = np.where(mask_sug, base_calc, np.nan)
+
+    # ── T4: Qualidade da água (modelo ML real em camadas, indicativo — A4 + N8.7) ──
+    m_t4, m_t4_nome = _carregar_modelo_preferido(
+        v2c_dir / "T4_v2cal.joblib",
+        C.DIR_MODELOS / "T4_rf_ctx0.joblib",
+        C.DIR_MODELOS / "T4_xgb_ctx0.joblib",
+    )
+
+    def _sdt_to_cls(sdt):
+        if sdt < C.LIMIAR_SDT_DOCE:
+            return "doce"
+        if sdt < C.LIMIAR_SDT_SALOBRA:
+            return "salobra"
+        return "salgada"
+
+    # Identificar melhor camada candidata sem contexto para obter T4 da camada produtiva
+    m_cand, _ = _carregar_modelo_preferido(
+        v2c_dir / "T3_clf_candidata_v2cal.joblib",
+        C.DIR_MODELOS / "T3_clf_candidata_ctx0.joblib",
+    )
+
+    if m_t4 is not None and len(df_cam_feat) > 0:
+        df_cam_feat = df_cam_feat.copy()
+        sdt_preds = np.clip(m_t4.predict(df_cam_feat[feats_cam].values), 1.0, None)
+        df_cam_feat["pred_SDT_T4"] = sdt_preds
+        if m_cand is not None:
+            df_cam_feat["p_cand"] = m_cand.predict_proba(df_cam_feat[feats_cam].values)[:, 1]
+        else:
+            df_cam_feat["p_cand"] = np.where(df_cam_feat["Is_Substrate"] == 1, 0.0, 1.0)
+
+        qual_map, sdt_map = {}, {}
+        for sid, grp in df_cam_feat.groupby("SEV_ID", sort=False):
+            non_sub = grp[grp["Is_Substrate"] != 1]
+            pool = non_sub if len(non_sub) > 0 else grp
+            best_row = pool.loc[pool["p_cand"].idxmax()]
+            sdt_val = float(best_row["pred_SDT_T4"])
+            qual_map[sid] = _sdt_to_cls(sdt_val)
+            sdt_map[sid] = round(sdt_val, 1)
+
+        df_res["pred_SDT_mg_L_indicativo"] = df_res["SEV_ID"].map(sdt_map)
+        df_res["pred_qualidade_agua"] = df_res["SEV_ID"].map(qual_map)
+        df_res["nota_qualidade_agua"] = "Indicativo (T4 ML); qualidade real requer análise físico-química"
+
+    # ── N8.5 + N8.6: Pipeline Híbrido AHP (PROVISORIO) + Transmissividade [min, max] ──
+    if m_t1 is not None and m_t4 is not None and "camada" in les:
+        nf_map = dict(zip(df_res["SEV_ID"], df_res.get("pred_y_Depth_Water_Table_m", pd.Series(np.nan, index=df_res.index))))
+        cam_hib, sev_hib = pipeline_hibrido_ahp(
+            df_camadas=df_cam_feat,
+            modelo_t1=m_t1,
+            le_t1=les["camada"],
+            modelo_t4=m_t4,
+            pred_t3b_map=nf_map,
+            feats_t1=feats_cam,
+            feats_t4=feats_cam,
+        )
+        cam_hib["Origem"] = "real_campo"
+        cam_hib["Nota"] = C.ETIQUETA_REAL
+        C.DIR_RESULTADOS.mkdir(parents=True, exist_ok=True)
+        cam_hib.drop(columns=["_ord"], errors="ignore").to_csv(
+            C.DIR_RESULTADOS / "previsoes_camadas_reais.csv", index=False
+        )
+        df_res = df_res.merge(sev_hib, on="SEV_ID", how="left")
+
+    # ── Domínio (A5) ──
+    if dominio_df is not None and len(dominio_df) > 0:
+        cols_dom = [c for c in ["SEV_ID", "distancia", "limiar", "Dentro_do_dominio", "vizinhos_30_cenarios", "distancia_v2", "limiar_v2"] if c in dominio_df.columns]
+        df_res = df_res.merge(dominio_df[cols_dom], on="SEV_ID", how="left")
     else:
         df_res["Dentro_do_dominio"] = None
 
@@ -271,7 +254,6 @@ def prever_reais(dominio_df=None):
     C.DIR_RESULTADOS.mkdir(parents=True, exist_ok=True)
     df_res.to_csv(C.PREVISOES_REAIS, index=False)
     logger.info("Previsões reais gravadas: %s (%d SEVs)", C.PREVISOES_REAIS, len(df_res))
-
     return df_res
 
 

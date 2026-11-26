@@ -1,0 +1,10 @@
+Scenario,n_sevs,T2_accuracy,T5_accuracy
+aquifero_confinado_profundo,125,0.272,0.0
+aquifero_salobro,211,0.6303,0.6635
+aquifero_superficial,179,0.3687,0.0838
+argila_superficial,143,0.7413,0.0
+calcario_aquifero,154,0.474,0.0
+cunha_salina,233,0.9056,0.0
+lente_agua_doce,234,0.3077,0.5299
+sanduiche_doce_argila_salgada,111,0.8288,0.9369
+sem_aquifero,110,0.5182,0.0

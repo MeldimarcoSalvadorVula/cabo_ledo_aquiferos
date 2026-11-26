@@ -1,0 +1,4 @@
+SEV_ID,dominio_v2_min_dist,dominio_v2_limiar_p95,dominio_v2_dentro,dominio_v2_n_vizinhos_025,dominio_v2_n_total,dominio_cal_min_dist,dominio_cal_limiar_p95,dominio_cal_dentro,dominio_cal_n_vizinhos_025,dominio_cal_n_total,dominio_comb_min_dist,dominio_comb_limiar_p95,dominio_comb_dentro
+SEV01,0.1775,0.226,1,1,1500,0.1315,0.3216,1,14,599,0.1315,0.2178,1
+SEV02,0.1281,0.226,1,5,1500,0.0923,0.3216,1,20,599,0.0923,0.2178,1
+SEV04,0.1218,0.226,1,15,1500,0.1428,0.3216,1,16,599,0.1218,0.2178,1

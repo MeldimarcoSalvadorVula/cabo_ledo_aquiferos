@@ -1,0 +1,47 @@
+{
+  "comparacao_ponto_t2": {
+    "n_sevs": 1500,
+    "concordancia": 0.276,
+    "crosstab": {
+      "alto": {
+        "alto": 375,
+        "baixo": 502,
+        "medio": 373
+      },
+      "baixo": {
+        "alto": 0,
+        "baixo": 1,
+        "medio": 0
+      },
+      "medio": {
+        "alto": 15,
+        "baixo": 196,
+        "medio": 38
+      }
+    },
+    "dist_ahp_ponto": {
+      "alto": 1250,
+      "medio": 249,
+      "baixo": 1
+    },
+    "dist_y_potencial": {
+      "baixo": 699,
+      "medio": 411,
+      "alto": 390
+    }
+  },
+  "sensibilidade": {
+    "n_camadas": 7500,
+    "n_amostras": 1000,
+    "AHP_Modo": "PROVISORIO (pesos iguais — sem matriz do autor)",
+    "provisorio": true,
+    "pct_mudanca_media": 22.54,
+    "pct_mudanca_dp": 19.21,
+    "pct_mudanca_min": 0.19,
+    "pct_mudanca_p5": 0.75,
+    "pct_mudanca_mediana": 36.99,
+    "pct_mudanca_p95": 46.6,
+    "pct_mudanca_max": 48.47
+  },
+  "AHP_Modo": "PROVISORIO (pesos iguais — sem matriz do autor)"
+}

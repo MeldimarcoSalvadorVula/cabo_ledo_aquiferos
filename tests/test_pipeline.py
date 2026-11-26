@@ -34,9 +34,11 @@ class TestDados:
         assert C.VARIAVEIS_JSON.exists()
 
     def test_treino_camadas_shape(self):
+        """treino_camadas.csv tem 7500 linhas e 23 colunas (22 originais + y_Potencial_Camada N8)."""
         df_head = pd.read_csv(C.TREINO_CAMADAS, nrows=1)
         n_cols = len(df_head.columns)
-        assert n_cols == 22, f"Nº de colunas inesperado: {n_cols}"
+        assert n_cols in (22, 23), f"Nº de colunas inesperado: {n_cols}"
+        assert "y_Potencial_Camada" in df_head.columns, "Falta coluna N8 y_Potencial_Camada"
         with open(C.TREINO_CAMADAS, "r") as f:
             n_lines = sum(1 for _ in f) - 1
         assert n_lines == 7500, f"Nº de linhas inesperado: {n_lines}"
@@ -94,14 +96,28 @@ class TestDados:
         assert (counts == 5).all(), "Algumas SEVs não têm 5 camadas"
 
     def test_hash_colunas_entrada_inalteradas(self):
-        """As colunas de ENTRADA não mudaram (hash das 28 sev_base + 15 camadas_base)."""
+        """As colunas de ENTRADA não mudaram (SHA-256 idêntico à v2 para X de camadas e SEV)."""
+        import hashlib
         with open(C.VARIAVEIS_JSON) as f:
             v = json.load(f)
-        # Verificar que as features base continuam as mesmas
         assert len(v["sev_base"]) == 28, f"sev_base: {len(v['sev_base'])} (esperado 28)"
         assert len(v["camadas_base"]) == 15, f"camadas_base: {len(v['camadas_base'])} (esperado 15)"
         assert v["sev_base"][0] == "log10_rho_1"
         assert v["sev_base"][-1] == "Fit_RMS_Percent"
+
+        c_df = pd.read_csv(C.TREINO_CAMADAS)
+        s_df = pd.read_csv(C.TREINO_SEV)
+        in_c = ["SEV_ID"] + v["camadas_base"] + v["contexto"]
+        in_s = ["SEV_ID"] + v["sev_base"] + v["contexto"]
+        h_c = hashlib.sha256(c_df[in_c].to_csv(index=False).encode("utf-8")).hexdigest()
+        h_s = hashlib.sha256(s_df[in_s].to_csv(index=False).encode("utf-8")).hexdigest()
+        assert h_c == "f73f9c85a27a09be918f939c3d94ebcb3b330f2b78ce05cf148e60e8b7a1f17c", (
+            f"Hash das entradas de treino_camadas alterado: {h_c}"
+        )
+        assert h_s == "a82dad688d42c049177b9d9a1e2c0cb0d02960519598c48419902ed90a3914da", (
+            f"Hash das entradas de treino_sev alterado: {h_s}"
+        )
+        assert "y_Potencial_Camada" not in v["camadas_base"] + v["contexto"]
 
 
 # ════════════════════════════════════════════════════════════════════════════════
@@ -144,6 +160,62 @@ class TestDadosReais:
         assert not (C.DATA_REAL / "sev_reais_reconstituidos.csv").exists(), \
             "sev_reais_reconstituidos.csv deveria ter sido apagado"
 
+    def test_sev3_parcial_nao_invertida_nem_prevista(self):
+        """SEV3_parcial deve existir em curvas QC mas NUNCA na inversão nem nas previsões (A2)."""
+        cur = pd.read_csv(C.REAIS_CURVAS)
+        assert "SEV3_parcial" in cur["SEV_ID"].values
+        inv_p = pd.read_csv(C.REAIS_INVERSAO_PRELIM)
+        inv_5 = pd.read_csv(C.REAIS_INVERSAO_5CAM)
+        assert not inv_p["SEV_ID"].astype(str).str.contains("SEV3").any()
+        assert not inv_5["SEV_ID"].astype(str).str.contains("SEV3").any()
+        if C.PREVISOES_REAIS.exists():
+            pr = pd.read_csv(C.PREVISOES_REAIS)
+            assert not pr["SEV_ID"].astype(str).str.contains("SEV3").any()
+
+
+# ════════════════════════════════════════════════════════════════════════════════
+# D2b — Dados sintéticos calibrados (A6)
+# ════════════════════════════════════════════════════════════════════════════════
+class TestDadosCalibrados:
+    """Testes sobre os dados sintéticos calibrados com as SEVs reais (A6)."""
+
+    def test_4_ficheiros_calibrados_existem(self):
+        for p in [
+            C.CALIBRADO_CURVAS, C.CALIBRADO_AUDITORIA,
+            C.TREINO_CAMADAS_CALIBRADO, C.TREINO_SEV_CALIBRADO,
+        ]:
+            assert p.exists(), f"Ficheiro calibrado em falta: {p}"
+
+    def test_colunas_e_sevs_calibrados(self):
+        aud = pd.read_csv(C.CALIBRADO_AUDITORIA, nrows=5)
+        assert "Scenario" in aud.columns
+        tc = pd.read_csv(C.TREINO_CAMADAS_CALIBRADO)
+        ts = pd.read_csv(C.TREINO_SEV_CALIBRADO)
+        assert ts["Fonte_Simulacao"].eq("v3_calibrada_real").all()
+        assert len(ts) == 600
+        assert len(tc) == 3000
+        # Sem SEVs reais no treino
+        for real_id in ["SEV01", "SEV02", "SEV04", "SEV3_parcial"]:
+            assert real_id not in set(ts["SEV_ID"].values)
+            assert real_id not in set(tc["SEV_ID"].values)
+        # Scenario e Fonte_Simulacao fora de X
+        with open(C.VARIAVEIS_JSON, encoding="utf-8") as f:
+            fl = json.load(f)
+        for lst in ["camadas_base", "sev_base", "contexto"]:
+            assert "Scenario" not in fl[lst]
+            assert "Fonte_Simulacao" not in fl[lst]
+
+    def test_comparacao_calibrado_separada(self):
+        """Relatório/CSV mantém teste v2 e teste calibrado separados (nunca média conjunta)."""
+        p = C.DIR_RESULTADOS / "comparacao_calibrado.csv"
+        assert p.exists(), "resultados/comparacao_calibrado.csv em falta"
+        df = pd.read_csv(p)
+        assert set(df["treino"].unique()) >= {"v2", "calibrado", "v2+calibrado"}
+        assert set(df["teste"].unique()) == {"teste_v2", "teste_calibrado"}
+        assert "T1_camada" in set(df["tarefa"].unique())
+        assert "T2_potencial" in set(df["tarefa"].unique())
+        assert "T5_tipo_aquifero" in set(df["tarefa"].unique())
+
 
 # ════════════════════════════════════════════════════════════════════════════════
 # D3 — Verificação de domínio
@@ -156,8 +228,29 @@ class TestDominio:
 
     def test_previsoes_reais_colunas(self):
         df = pd.read_csv(C.PREVISOES_REAIS)
-        for col in ["SEV_ID", "Dentro_do_dominio", "distancia", "limiar"]:
+        for col in [
+            "SEV_ID", "Dentro_do_dominio", "distancia", "limiar",
+            "AHP_Potencial_Ponto", "AHP_Modo",
+            "Transmissividade_min_m2_dia", "Transmissividade_max_m2_dia",
+        ]:
             assert col in df.columns, f"Coluna {col} em falta em previsoes_sev_reais.csv"
+        # AHP provisorio e intervalo de transmissividade validos
+        assert df["AHP_Modo"].astype(str).str.contains("PROVISORIO").all()
+        assert (df["Transmissividade_max_m2_dia"] >= df["Transmissividade_min_m2_dia"]).all()
+
+    def test_resumo_sev_colunas(self):
+        df = pd.read_csv(C.RESUMO_SEV, nrows=1)
+        for col in [
+            "SEV_ID", "Origem", "Origem_GPS", "N_pontos", "N_camadas",
+            "rho_1", "topo_1", "Potencial", "Confianca", "Tipo_Aquifero",
+            "Dentro_do_dominio", "Nota",
+        ]:
+            assert col in df.columns, f"Coluna {col} em falta em resumo_sev.csv"
+
+    def test_relatorio_tem_limitacao_camada3(self):
+        """Relatório automático deve documentar a regularidade na camada 3 (C5)."""
+        rel = (C.DIR_RESULTADOS / "relatorio_automatico.md").read_text(encoding="utf-8")
+        assert "73" in rel and "camada 3" in rel.lower(), "Falta limitação camada 3 (73%) em relatorio_automatico.md"
 
     def test_previsoes_reais_etiqueta(self):
         """Todas as previsões reais devem ter a etiqueta de inversão preliminar (D7)."""
@@ -226,12 +319,15 @@ class TestNovasTarefas:
         assert len(t3e) > 0, "T3e não encontrado nas métricas"
 
     def test_svm_models_trained(self):
-        """SVM deve ter sido treinado para todas as tarefas de classificação."""
-        df = self._get_metricas()
-        for tarefa in ["T1_camada", "T2_potencial", "T5_tipo_aquifero"]:
+        """SVM e Baseline devem estar presentes em comparacao_modelos.csv para todas as tarefas."""
+        df = pd.read_csv(C.COMPARACAO_MODELOS)
+        for tarefa in ["T1_camada", "T2_potencial", "T5_tipo_aquifero", "T4_salinidade"]:
             sub = df[df.tarefa == tarefa]
-            svm = sub[sub.modelo.str.contains("svm")]
-            assert len(svm) > 0, f"SVM não treinado para {tarefa}"
+            assert sub["modelo"].str.contains("svm", case=False).any(), f"SVM em falta em {tarefa}"
+            assert sub["modelo"].str.contains("baseline", case=False).any(), f"Baseline em falta em {tarefa}"
+        # CV choice column present
+        assert "escolhido_cv" in df.columns
+        assert df["escolhido_cv"].fillna(False).any(), "Nenhum modelo marcado como escolhido_cv"
 
 
 # ════════════════════════════════════════════════════════════════════════════════
@@ -251,8 +347,40 @@ class TestAHP:
     def test_ahp_template_is_template(self):
         """O template AHP é para o autor preencher — pode estar vazio (NaN)."""
         df = pd.read_csv(C.AHP_MATRIZ_TEMPLATE)
-        # Deve ter pelo menos uma coluna com nomes de critérios
         assert len(df.columns) >= 7, f"Poucas colunas: {len(df.columns)}"
+
+    def test_ahp_provisorio_pesos_e_cr(self):
+        """Sem matriz do autor usa PROVISORIO; matriz consistente devolve CR<=0.10 e pesos normalizados."""
+        from src.potencial_ahp import CRITERIOS, _ler_pesos_ahp
+        pesos, prov, cr, modo = _ler_pesos_ahp()
+        assert prov is True
+        assert "PROVISORIO" in modo
+        assert np.isclose(sum(pesos.values()), 1.0)
+
+        # Matriz consistente de teste (diagonal = 1 -> consistente exacta)
+        import tempfile
+        mat = pd.DataFrame(np.ones((7, 7)), index=CRITERIOS, columns=CRITERIOS)
+        with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False) as tf:
+            mat.to_csv(tf.name)
+            p_path = Path(tf.name)
+        try:
+            pesos_ok, prov_ok, cr_ok, modo_ok = _ler_pesos_ahp(p_path)
+            assert prov_ok is False
+            assert cr_ok <= 0.10
+            assert "PROVISORIO" not in modo_ok
+            assert np.isclose(sum(pesos_ok.values()), 1.0)
+        finally:
+            p_path.unlink(missing_ok=True)
+
+    def test_ahp_hibrido_e_sensibilidade(self):
+        """Híbrido AHP em comparacao_modelos e sensibilidade 1000 Dirichlet presentes."""
+        df_comp = pd.read_csv(C.COMPARACAO_MODELOS)
+        assert df_comp["modelo"].str.contains("Hibrido_AHP", case=False).any(), "Híbrido AHP ausente"
+        sens_p = C.DIR_RESULTADOS / "ahp_sensibilidade.json"
+        assert sens_p.exists(), "ahp_sensibilidade.json ausente"
+        sens = json.loads(sens_p.read_text(encoding="utf-8"))
+        assert sens["sensibilidade"]["n_amostras"] == 1000
+        assert "PROVISORIO" in sens["AHP_Modo"]
 
 
 # ════════════════════════════════════════════════════════════════════════════════
@@ -272,10 +400,10 @@ class TestResumoSEV:
         n_real = (df["Origem"] != "simulada").sum()
         assert n_real >= 3, f"Reais: {n_real} (esperado >= 3)"
 
-    def test_resumo_sev_colunas(self):
+    def test_resumo_sev_colunas_completas(self):
         df = pd.read_csv(C.RESUMO_SEV, nrows=1)
         for col in ["SEV_ID", "Origem", "Potencial", "Tipo_Aquifero",
-                     "Dentro_do_dominio"]:
+                     "Dentro_do_dominio", "N_pontos", "N_camadas", "rho_1", "topo_1", "Nota"]:
             assert col in df.columns, f"Coluna {col} em falta em resumo_sev.csv"
 
 
@@ -427,7 +555,8 @@ class TestMetricasSanidade:
 
     def test_t1_accuracy_razoavel(self):
         df = self._get_metricas()
-        t1 = df[df.tarefa == "T1_camada"]
+        t1 = df[(df.tarefa == "T1_camada") & (~df.modelo.astype(str).str.contains("baseline", case=False, na=False))]
+        assert len(t1) > 0, "Sem modelos ML para T1_camada"
         for _, row in t1.iterrows():
             if "accuracy" in row and pd.notna(row["accuracy"]):
                 assert 0.80 <= row["accuracy"] <= 0.98, \
@@ -435,7 +564,8 @@ class TestMetricasSanidade:
 
     def test_t2_accuracy_razoavel(self):
         df = self._get_metricas()
-        t2 = df[df.tarefa == "T2_potencial"]
+        t2 = df[(df.tarefa == "T2_potencial") & (~df.modelo.astype(str).str.contains("baseline|hibrido", case=False, na=False))]
+        assert len(t2) > 0, "Sem modelos ML para T2_potencial"
         for _, row in t2.iterrows():
             if "accuracy" in row and pd.notna(row["accuracy"]):
                 assert 0.65 <= row["accuracy"] <= 0.90, \

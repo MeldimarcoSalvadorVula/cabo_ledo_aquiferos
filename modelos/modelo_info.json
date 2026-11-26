@@ -48,11 +48,23 @@
     "T3_xgb": {
       "ficheiro": "T3_xgb.joblib"
     },
-    "T3_clf_candidata": {
-      "ficheiro": "T3_clf_candidata.joblib"
+    "T3a_rf": {
+      "ficheiro": "T3a_rf.joblib"
+    },
+    "T3a_xgb": {
+      "ficheiro": "T3a_xgb.joblib"
     },
     "T3a_svm": {
       "ficheiro": "T3a_svm.joblib"
+    },
+    "T3a_svm_ctx0": {
+      "ficheiro": "T3a_svm_ctx0.joblib"
+    },
+    "T3_clf_candidata": {
+      "ficheiro": "T3_clf_candidata.joblib"
+    },
+    "T3_clf_candidata_ctx0": {
+      "ficheiro": "T3_clf_candidata_ctx0.joblib"
     },
     "T3b_xgb": {
       "ficheiro": "T3b_xgb.joblib"
@@ -98,11 +110,92 @@
     },
     "T4_svm": {
       "ficheiro": "T4_svm.joblib"
+    },
+    "T4_rf_ctx0": {
+      "ficheiro": "T4_rf_ctx0.joblib"
+    },
+    "T4_xgb_ctx0": {
+      "ficheiro": "T4_xgb_ctx0.joblib"
+    },
+    "T4_svm_ctx0": {
+      "ficheiro": "T4_svm_ctx0.joblib"
+    },
+    "T6_rf_directo": {
+      "ficheiro": "T6_rf_directo.joblib"
+    },
+    "T6_xgb_directo": {
+      "ficheiro": "T6_xgb_directo.joblib"
+    },
+    "T6_svm_directo": {
+      "ficheiro": "T6_svm_directo.joblib"
     }
+  },
+  "modelos_v2cal": {
+    "T1_camada_v2cal": {
+      "ficheiro": "v2cal/T1_camada_v2cal.joblib",
+      "algoritmo": "XGBoost"
+    },
+    "T1_camada_v2cal_cal": {
+      "ficheiro": "v2cal/T1_camada_v2cal_cal.joblib"
+    },
+    "T2_potencial_v2cal": {
+      "ficheiro": "v2cal/T2_potencial_v2cal.joblib",
+      "algoritmo": "XGBoost"
+    },
+    "T2_potencial_v2cal_cal": {
+      "ficheiro": "v2cal/T2_potencial_v2cal_cal.joblib"
+    },
+    "T5_tipo_aquifero_v2cal": {
+      "ficheiro": "v2cal/T5_tipo_aquifero_v2cal.joblib",
+      "algoritmo": "XGBoost"
+    },
+    "T6_potencial_camada_v2cal": {
+      "ficheiro": "v2cal/T6_potencial_camada_v2cal.joblib",
+      "algoritmo": "XGBoost"
+    },
+    "T3a_v2cal": {
+      "ficheiro": "v2cal/T3a_v2cal.joblib",
+      "algoritmo": "XGBoost"
+    },
+    "T3b_v2cal": {
+      "ficheiro": "v2cal/T3b_v2cal.joblib",
+      "algoritmo": "RF"
+    },
+    "T3c_v2cal": {
+      "ficheiro": "v2cal/T3c_v2cal.joblib",
+      "algoritmo": "XGBoost"
+    },
+    "T3d_v2cal": {
+      "ficheiro": "v2cal/T3d_v2cal.joblib",
+      "algoritmo": "RF"
+    },
+    "T3e_v2cal": {
+      "ficheiro": "v2cal/T3e_v2cal.joblib",
+      "algoritmo": "RF"
+    },
+    "T4_v2cal": {
+      "ficheiro": "v2cal/T4_v2cal.joblib",
+      "algoritmo": "RF"
+    },
+    "T3_clf_candidata_v2cal": {
+      "ficheiro": "v2cal/T3_clf_candidata_v2cal.joblib"
+    }
+  },
+  "vencedores_cv": {
+    "T1_camada": "T1_xgb_ctx0",
+    "T2_potencial": "T2_xgb_ctx0",
+    "T5_tipo_aquifero": "T5_xgb",
+    "T3a_profundidade": "T3a_duas_etapas",
+    "T3b_Nível freático": "T3b_rf",
+    "T3c_Espessura do aquífero": "T3c_xgb",
+    "T3d_Topo da argila": "T3d_rf",
+    "T3e_Topo do substrato": "T3e_rf",
+    "T4_salinidade": "T4_rf_ctx0",
+    "T6_potencial_camada": "T6_xgb_directo"
   },
   "seed": 42,
   "test_size": 0.2,
-  "versao": "3.0",
+  "versao": "3.6",
   "features": {
     "T1_camadas_base": [
       "Layer_Index",
@@ -176,6 +269,11 @@
       "salino_costeiro",
       "sem_aquifero",
       "semiconfinado"
+    ],
+    "classes_potencial_camada": [
+      "alto",
+      "baixo",
+      "medio"
     ]
   }
 }
