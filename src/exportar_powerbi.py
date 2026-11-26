@@ -62,7 +62,8 @@ def _tipos(s: pd.Series) -> tuple[str, str]:
 
 # Colunas que nunca devem ser somadas no modelo semântico
 _SEM_SOMA = {
-    "Latitude", "Longitude", "distancia_dominio", "limiar_dominio",
+    "Latitude", "Longitude", "Cota_m", "Azimute_graus", "Linha_AB2_max_m",
+    "Dentro_da_Area_Estudo", "distancia_dominio", "limiar_dominio",
     "pred_y_Depth_Water_Table_m", "pred_y_Depth_Clay_Top_m",
     "pred_y_Depth_Substrate_Top_m", "pred__espessura_aquifero",
 }

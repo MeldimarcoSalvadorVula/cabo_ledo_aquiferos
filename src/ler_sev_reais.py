@@ -15,6 +15,7 @@ A inversão é automática, multi-início, com MN finito exacto, desvios estáti
 É apenas orientativa: confirmar em IPI2Win/pyGIMLi e com dados de furos. Resultados com equivalência (não unicidade).
 """
 import sys, os, re, glob, tempfile
+from typing import Optional
 os.environ.setdefault("NUMBA_CACHE_DIR", os.path.join(tempfile.gettempdir(), "numba_cache"))
 os.makedirs(os.environ["NUMBA_CACHE_DIR"], exist_ok=True)
 import numpy as np, pandas as pd, empymod
@@ -155,12 +156,10 @@ def _inversao_para_5camadas(res_sev: dict) -> list:
     return rows
 
 
-def _ler_csv_curvas(conteudo_bytes: bytes, sev_id: str) -> pd.DataFrame:
-    """Lê CSV com colunas AB_2_m, MN_2_m, Apparent_Resistivity_Ohm_m."""
-    import io as _io
-    df = pd.read_csv(_io.BytesIO(conteudo_bytes))
-    # Normalizar nomes de colunas (case-insensitive, espaços → underscore)
-    df.columns = [c.strip().replace(" ", "_") for c in df.columns]
+def _normalizar_tabela_curvas(df: pd.DataFrame, sev_id: str) -> pd.DataFrame:
+    """Normaliza colunas de curvas em CSV/XLSX (inclui cabeçalhos em português do modelo v3)."""
+    df = df.copy()
+    df.columns = [str(c).strip().replace(" ", "_") for c in df.columns]
     rename_map = {}
     for col in df.columns:
         low = col.lower()
@@ -168,29 +167,92 @@ def _ler_csv_curvas(conteudo_bytes: bytes, sev_id: str) -> pd.DataFrame:
             rename_map[col] = "AB_2_m"
         elif "mn" in low and "2" in low:
             rename_map[col] = "MN_2_m"
-        elif "apparent" in low or "rhoa" in low or "resistivity" in low:
+        elif "v/i" in low or "v_i" in low or "resistencia" in low or "resistência" in low or "resistance" in low:
+            rename_map[col] = "Resistance_V_I_Ohm"
+        elif any(tok in low for tok in ("apparent", "rhoa", "rho_a", "resistivity", "resistividade")):
             rename_map[col] = "Apparent_Resistivity_Ohm_m"
     df = df.rename(columns=rename_map)
     for c in ("AB_2_m", "MN_2_m", "Apparent_Resistivity_Ohm_m"):
         if c not in df.columns:
-            raise ValueError(f"Coluna obrigatória não encontrada: {c}. "
-                             "O CSV precisa de AB_2_m, MN_2_m e Apparent_Resistivity_Ohm_m.")
+            raise ValueError(
+                f"Coluna obrigatória não encontrada: {c}. "
+                "Precisa de AB_2_m, MN_2_m e Apparent_Resistivity_Ohm_m."
+            )
+    for c in ("AB_2_m", "MN_2_m", "Apparent_Resistivity_Ohm_m"):
+        df[c] = pd.to_numeric(df[c], errors="coerce")
+    df = df.dropna(subset=["AB_2_m", "MN_2_m", "Apparent_Resistivity_Ohm_m"]).copy()
+    df = df[(df["AB_2_m"] > 0) & (df["MN_2_m"] > 0) & (df["Apparent_Resistivity_Ohm_m"] > 0)].copy()
+
     df["SEV_ID"] = sev_id
     df["Origem"] = "real_campo"
     df["QC"] = "ok"
-    return df[["SEV_ID", "Origem", "AB_2_m", "MN_2_m",
-               "Apparent_Resistivity_Ohm_m", "QC"]].dropna()
+    cols_keep = ["SEV_ID", "Origem", "AB_2_m", "MN_2_m", "Apparent_Resistivity_Ohm_m", "QC"]
+    if "Resistance_V_I_Ohm" in df.columns:
+        df["Resistance_V_I_Ohm"] = pd.to_numeric(df["Resistance_V_I_Ohm"], errors="coerce")
+        cols_keep.append("Resistance_V_I_Ohm")
+    return df[cols_keep]
 
 
-def _ler_xlsx_modelo(conteudo_bytes: bytes, sev_id: str) -> pd.DataFrame:
-    """Lê Excel no formato do modelo_upload_sevs.xlsx (v1 compatível)."""
+def _tentar_ler_modelo_camadas(df: pd.DataFrame, sev_id: str) -> Optional[pd.DataFrame]:
+    """Suporta Excel/CSV que já traga modelo de camadas (formato v1 compatível)."""
+    cols_low = {str(c).strip().lower().replace(" ", "_"): c for c in df.columns}
+    col_rho = next((v for k, v in cols_low.items() if "rho" in k or "resistiv" in k), None)
+    col_idx = next((v for k, v in cols_low.items() if "layer_index" in k or k in ("camada", "layer")), None)
+    col_h = next((v for k, v in cols_low.items() if "thickness" in k or "espessura" in k), None)
+    col_top = next((v for k, v in cols_low.items() if "top" in k or "topo" in k), None)
+    col_bot = next((v for k, v in cols_low.items() if "bottom" in k or "base" in k), None)
+    if col_rho is None or (col_h is None and (col_top is None or col_bot is None)):
+        return None
+    sub = df.dropna(subset=[col_rho]).copy()
+    if len(sub) < 3 or len(sub) > 5:
+        return None
+    if col_idx:
+        sub = sub.sort_values(col_idx)
+    rhos = pd.to_numeric(sub[col_rho], errors="coerce").dropna().values
+    if len(rhos) < 3:
+        return None
+    if col_h is not None:
+        hs_raw = pd.to_numeric(sub[col_h], errors="coerce").values[:len(rhos) - 1]
+    else:
+        tops = pd.to_numeric(sub[col_top], errors="coerce").values
+        bots = pd.to_numeric(sub[col_bot], errors="coerce").values
+        hs_raw = np.maximum(bots[:-1] - tops[:-1], 0.5)
+    hs = [max(float(x), 0.5) if np.isfinite(x) else 10.0 for x in hs_raw]
+    rows5 = _inversao_para_5camadas({"rho": rhos, "h": hs, "rms": 0.0, "N": len(rhos)})
+    inv5 = pd.DataFrame(rows5)
+    inv5.insert(0, "SEV_ID", sev_id)
+    inv5.insert(1, "Origem", "real_inversao_dividida_em_5_camadas")
+    return inv5
+
+
+def _ler_csv_curvas(conteudo_bytes: bytes, sev_id: str) -> pd.DataFrame:
+    """Lê CSV de curvas (suporta separador ',' ou ';')."""
+    import io as _io
+    texto = conteudo_bytes.decode("utf-8-sig", errors="replace")
+    if not texto.strip():
+        raise ValueError("Ficheiro CSV vazio.")
+    df = pd.read_csv(_io.StringIO(texto))
+    if len(df.columns) == 1 and ";" in df.columns[0]:
+        df = pd.read_csv(_io.StringIO(texto), sep=";")
+    return _normalizar_tabela_curvas(df, sev_id)
+
+
+def _ler_xlsx_modelo(conteudo_bytes: bytes, sev_id: str) -> tuple[pd.DataFrame, Optional[pd.DataFrame]]:
+    """Lê Excel (.xlsx) no formato de curvas v3 ou modelo de camadas v1."""
     import io as _io
     xls = pd.ExcelFile(_io.BytesIO(conteudo_bytes))
-    # Tentar folha 'Curvas' ou a primeira
-    folha = "Curvas" if "Curvas" in xls.sheet_names else xls.sheet_names[0]
+    if "Curvas" in xls.sheet_names:
+        df = xls.parse("Curvas")
+        inv_cam = _tentar_ler_modelo_camadas(df, sev_id)
+        if inv_cam is not None:
+            return pd.DataFrame(), inv_cam
+        return _normalizar_tabela_curvas(df, sev_id), None
+    folha = "Camadas" if "Camadas" in xls.sheet_names else xls.sheet_names[0]
     df = xls.parse(folha)
-    df.columns = [str(c).strip().replace(" ", "_") for c in df.columns]
-    return _ler_csv_curvas(df.to_csv(index=False).encode(), sev_id)
+    inv_cam = _tentar_ler_modelo_camadas(df, sev_id)
+    if inv_cam is not None:
+        return pd.DataFrame(), inv_cam
+    return _normalizar_tabela_curvas(df, sev_id), None
 
 
 def processar_ficheiro_upload(
@@ -201,35 +263,17 @@ def processar_ficheiro_upload(
 ) -> dict:
     """
     Processa um ficheiro de upload (.stg, .csv ou .xlsx) e devolve curvas,
-    inversão preliminar e inversão em 5 camadas.
-
-    Parâmetros
-    ----------
-    conteudo_bytes : bytes
-        Conteúdo bruto do ficheiro.
-    filename : str
-        Nome original do ficheiro (usado para detectar formato).
-    sev_id : str
-        Identificador da SEV, ex: "REAL_SEV05".
-    ns : int
-        Número de inícios aleatórios para a inversão (padrão: 30).
-
-    Devolve
-    -------
-    dict com chaves:
-        "curvas"    : DataFrame com colunas de campo (AB_2_m, MN_2_m, rhoa, QC…)
-        "inversao"  : DataFrame com as 5 camadas (formato dos modelos)
-        "rms"       : float — erro de ajuste da inversão (%)
-        "n_camadas" : int — número de camadas antes de expandir para 5
-        "n_registos": int — registos usados (após QC)
-        "erro"      : str ou None
-        "avisos"    : list[str]
+    inversão preliminar e inversão em 5 camadas (ou marca como parcial para SEV3).
     """
-    import io as _io
     ext = filename.lower().rsplit(".", 1)[-1] if "." in filename else ""
     avisos = []
 
+    if not conteudo_bytes or not conteudo_bytes.strip():
+        return {"curvas": pd.DataFrame(), "inversao": pd.DataFrame(),
+                "parcial": False, "erro": "Ficheiro vazio.", "avisos": avisos}
+
     try:
+        inv_direta = None
         # 1. Ler curvas
         if ext == "stg":
             import tempfile, os as _os
@@ -239,7 +283,22 @@ def processar_ficheiro_upload(
                 raw = ler_stg(tmp_path)
             finally:
                 _os.unlink(tmp_path)
-            raw["SEV"] = sev_id
+            if len(raw) == 0:
+                return {"curvas": pd.DataFrame(), "inversao": pd.DataFrame(),
+                        "parcial": False, "erro": "Ficheiro .stg sem registos válidos.", "avisos": avisos}
+            if len(raw) > 500:
+                return {"curvas": pd.DataFrame(), "inversao": pd.DataFrame(),
+                        "parcial": False, "erro": f"Demasiados registos no ficheiro ({len(raw)} > 500).", "avisos": avisos}
+
+            # Detectar SEV3 incompleta (etiquetas SEV3.* sem SEV3.1/SEV3.2)
+            labels_u = {str(lbl).strip().upper() for lbl in raw["label"].dropna().unique()}
+            eh_sev3_parcial = (
+                any(lbl.startswith("SEV3") for lbl in labels_u)
+                and not ("SEV3.1" in labels_u and "SEV3.2" in labels_u)
+                and (len(raw) <= 25 or float(raw["AB2"].min()) >= 500.0)
+            )
+            sev_use = "SEV3_parcial" if eh_sev3_parcial else sev_id
+            raw["SEV"] = sev_use
             raw["Ficheiro"] = filename
             raw = controlo_qualidade(raw)
             curvas = pd.DataFrame({
@@ -257,25 +316,73 @@ def processar_ficheiro_upload(
                     "outlier": "excluido_outlier",
                 }),
             })
-            excluidos = (curvas["QC"] != "ok").sum()
+            excluidos = int((curvas["QC"] != "ok").sum())
             if excluidos:
                 avisos.append(f"{excluidos} registos excluídos no QC (R≤0, desvio alto ou outlier).")
+
+            if eh_sev3_parcial:
+                avisos.append(
+                    "⚠️ SEV3 incompleta (apenas segmento final): faltam os segmentos SEV3.1 e SEV3.2. "
+                    "Aceite apenas como parcial, sem inversão nem previsão."
+                )
+                return {
+                    "curvas": curvas,
+                    "inversao": pd.DataFrame(),
+                    "parcial": True,
+                    "rms": None,
+                    "n_camadas": 0,
+                    "n_registos": int((curvas["QC"] == "ok").sum()),
+                    "erro": None,
+                    "avisos": avisos,
+                }
         elif ext == "csv":
             curvas = _ler_csv_curvas(conteudo_bytes, sev_id)
         elif ext == "xlsx":
-            curvas = _ler_xlsx_modelo(conteudo_bytes, sev_id)
+            curvas, inv_direta = _ler_xlsx_modelo(conteudo_bytes, sev_id)
         else:
             return {"curvas": pd.DataFrame(), "inversao": pd.DataFrame(),
+                    "parcial": False,
                     "erro": f"Formato não suportado: .{ext}. Use .stg, .csv ou .xlsx.",
                     "avisos": avisos}
 
-        # 2. Validar número de registos
+        # Se veio já invertido em camadas (formato modelo_upload_sevs.xlsx v1)
+        if inv_direta is not None:
+            avisos.append(
+                "⚠️ SEV carregada com modelo de camadas pré-definido (sem inversão de curva), sem verdade de campo. "
+                "**Não retreina os modelos**."
+            )
+            return {
+                "curvas": curvas, "inversao": inv_direta, "parcial": False,
+                "rms": 0.0, "n_camadas": len(inv_direta), "n_registos": 0,
+                "erro": None, "avisos": avisos,
+            }
+
+        # Verificação opcional ρa = K · V/I quando V/I estiver presente em CSV/XLSX
+        if ext in ("csv", "xlsx") and "Resistance_V_I_Ohm" in curvas.columns:
+            vi = curvas["Resistance_V_I_Ohm"].dropna()
+            if len(vi) > 0:
+                sub_vi = curvas.loc[vi.index]
+                L_arr = sub_vi["AB_2_m"].values
+                a_arr = sub_vi["MN_2_m"].values
+                valid_geom = L_arr > a_arr
+                if valid_geom.any():
+                    K_arr = np.pi * (L_arr[valid_geom] ** 2 - a_arr[valid_geom] ** 2) / (2.0 * a_arr[valid_geom])
+                    rho_calc = K_arr * sub_vi["Resistance_V_I_Ohm"].values[valid_geom]
+                    rel_diff = np.median(np.abs(rho_calc - sub_vi["Apparent_Resistivity_Ohm_m"].values[valid_geom])
+                                         / np.maximum(sub_vi["Apparent_Resistivity_Ohm_m"].values[valid_geom], 1e-6))
+                    if rel_diff > 0.05:
+                        avisos.append(f"Divergência mediana de {rel_diff:.1%} entre ρa informado e K·V/I.")
+
+        # 2. Validar número de registos (total e após QC)
+        if len(curvas) > 500:
+            return {"curvas": curvas, "inversao": pd.DataFrame(), "parcial": False,
+                    "erro": f"Demasiados registos ({len(curvas)} > 500).", "avisos": avisos}
         ok = curvas[curvas["QC"] == "ok"]
         if len(ok) > 500:
-            return {"curvas": curvas, "inversao": pd.DataFrame(),
+            return {"curvas": curvas, "inversao": pd.DataFrame(), "parcial": False,
                     "erro": f"Demasiados registos após QC ({len(ok)} > 500).", "avisos": avisos}
         if len(ok) < 5:
-            return {"curvas": curvas, "inversao": pd.DataFrame(),
+            return {"curvas": curvas, "inversao": pd.DataFrame(), "parcial": False,
                     "erro": f"Registos insuficientes após QC ({len(ok)} < 5; não é possível inverter).",
                     "avisos": avisos}
 
@@ -326,7 +433,7 @@ def processar_ficheiro_upload(
                 best_bic, best_x, best_n, best_rms = bic, x_best, n_cam, rms_best
 
         if best_x is None:
-            return {"curvas": curvas, "inversao": pd.DataFrame(),
+            return {"curvas": curvas, "inversao": pd.DataFrame(), "parcial": False,
                     "erro": "Inversão não convergiu. Verifica os dados de campo.",
                     "avisos": avisos}
 
@@ -343,13 +450,13 @@ def processar_ficheiro_upload(
         avisos.append(
             "⚠️ SEV carregada com inversão preliminar, sem verdade de campo. "
             "Aumenta a base de dados e permite prever, mas **não retreina os modelos** "
-            "(sem rótulos de furos não há aprendizagem supervisionada). "
-            "Retreino apenas com `python run_all.py --retreinar`."
+            "(sem rótulos de furos não há aprendizagem supervisionada)."
         )
 
         return {
             "curvas": curvas,
             "inversao": inv5,
+            "parcial": False,
             "rms": best_rms,
             "n_camadas": best_n,
             "n_registos": len(ok),
@@ -359,7 +466,7 @@ def processar_ficheiro_upload(
 
     except Exception as exc:
         return {
-            "curvas": pd.DataFrame(), "inversao": pd.DataFrame(),
+            "curvas": pd.DataFrame(), "inversao": pd.DataFrame(), "parcial": False,
             "erro": str(exc), "avisos": avisos,
         }
 
