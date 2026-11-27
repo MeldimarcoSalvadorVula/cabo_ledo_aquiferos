@@ -1,13 +1,15 @@
 # -*- coding: utf-8 -*-
 """
-app_streamlit.py — Dashboard v3.6 — Cabo Ledo Aquíferos.
-Foco exclusivo nas SEVs reais de campo. Sem área de administração na sidebar.
+app_streamlit.py — Dashboard v3.6 / v3.3 — Cabo Ledo Aquíferos.
+Foco exclusivo nas SEVs reais de campo, área de estudo GeoJSON e mapa cartográfico em memória.
 7 Separadores: Visão Geral · Modelos · Análise · Perfis · Profundidade · Dados · Sobre
-Barra lateral: Upload · Filtros (SEVs reais) · Exportar (CSV, Excel, Aplicação Power BI)
+Barra lateral: Upload · Filtros (SEVs reais) · Exportar (CSV, Excel, Power BI, Mapa PNG/PDF) · Administrador
 """
+import hmac
 import importlib
 import io
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -31,6 +33,39 @@ C = importlib.reload(C)
 
 from src.armazenamento import ArmazenamentoDisco, obter_armazenamento
 from src.exportar_powerbi import gerar_zip_pbip
+from src.geoespacial import (
+    carregar_area_estudo,
+    converter_kml_para_geojson,
+    converter_shp_para_geojson,
+    linha_dispositivo_coords,
+    ponto_na_area,
+    validar_coordenadas,
+)
+from src.mapa_cartografico import gerar_mapa_cartografico
+
+# ── Autenticação de administrador (via st.secrets ou ADMIN_PASSWORD) ─────────
+def _obter_admin_password() -> str | None:
+    """Lê palavra-passe de administração de st.secrets ou variável de ambiente."""
+    try:
+        if "ADMIN_PASSWORD" in st.secrets:
+            val = st.secrets["ADMIN_PASSWORD"]
+            if val:
+                return str(val)
+    except Exception:
+        pass
+    env_val = os.environ.get("ADMIN_PASSWORD")
+    return str(env_val) if env_val else None
+
+
+def _verificar_admin(pw: str) -> bool:
+    expected = _obter_admin_password()
+    if not expected or not pw:
+        return False
+    return hmac.compare_digest(str(pw), expected)
+
+
+def _is_admin() -> bool:
+    return bool(st.session_state.get("admin_ok", False))
 
 # ── Page config ──────────────────────────────────────────────────────────────
 st.set_page_config(
@@ -205,6 +240,8 @@ def carregar_dados():
     inv_prelim   = _csv(real_dir, "sev_reais_inversao_preliminar.csv")
     gps_reais    = _store.ler_gps()
     reg_reais    = _store.ler_registo()
+    hist_reais   = _store.ler_historico()
+    area_info    = carregar_area_estudo(real_dir / "area_estudo.geojson")
 
     # Filtrar APENAS SEVs reais
     if not resumo_all.empty and "Origem" in resumo_all.columns:
@@ -219,9 +256,10 @@ def carregar_dados():
         if not novas.empty:
             novas_rows = []
             for _, nr in novas.iterrows():
-                sid_n = nr["SEV_ID"]
+                sid_n = str(nr["SEV_ID"])
+                estado_n = str(nr.get("Estado", "inversao_preliminar"))
                 prev_n = {}
-                if not inv5_reais.empty and "SEV_ID" in inv5_reais.columns:
+                if estado_n != "parcial" and not inv5_reais.empty and "SEV_ID" in inv5_reais.columns:
                     inv_n = inv5_reais[inv5_reais["SEV_ID"] == sid_n]
                     if len(inv_n) == 5:
                         try:
@@ -233,11 +271,18 @@ def carregar_dados():
                 novas_rows.append({
                     "SEV_ID": sid_n,
                     "Origem": nr.get("Origem", "real_campo"),
+                    "Estado": estado_n,
                     "Latitude": np.nan,
                     "Longitude": np.nan,
+                    "Cota_m": np.nan,
+                    "Azimute_graus": np.nan,
+                    "Sistema_Referencia": "WGS84",
+                    "Origem_GPS": "pendente",
+                    "Linha_AB2_max_m": np.nan,
+                    "Dentro_da_Area_Estudo": 0,
                     "AB2_max_m": np.nan,
                     "Fit_RMS_Percent": np.nan,
-                    "Potencial": prev_n.get("potencial", "—") if ok_p else "—",
+                    "Potencial": prev_n.get("potencial", "—") if ok_p else ("parcial" if estado_n == "parcial" else "—"),
                     "Confianca": prev_n.get("confianca", np.nan) if ok_p else np.nan,
                     "Tipo_Aquifero": prev_n.get("tipo_aquifero", "—") if ok_p else "—",
                     "Qualidade_Agua": "—",
@@ -254,9 +299,15 @@ def carregar_dados():
     if not resumo.empty:
         for col in ("Topo_Aquifero_m", "Nivel_Freatico_m", "Espessura_Aquifero_m",
                     "Topo_Argila_m", "Topo_Substrato_m", "Latitude", "Longitude",
+                    "Cota_m", "Azimute_graus", "Linha_AB2_max_m",
                     "AB2_max_m", "Fit_RMS_Percent", "Confianca"):
             if col not in resumo.columns:
                 resumo[col] = np.nan
+        for col_s, def_s in [("Sistema_Referencia", "WGS84"), ("Origem_GPS", "pendente")]:
+            if col_s not in resumo.columns:
+                resumo[col_s] = def_s
+        if "Dentro_da_Area_Estudo" not in resumo.columns:
+            resumo["Dentro_da_Area_Estudo"] = 0
 
         # Merge previsões reais
         if not reais_prev.empty and "SEV_ID" in reais_prev.columns:
@@ -291,15 +342,24 @@ def carregar_dados():
             mask_rms = resumo["SEV_ID"].isin(rms_map.index) & resumo["Fit_RMS_Percent"].isna()
             resumo.loc[mask_rms, "Fit_RMS_Percent"] = resumo.loc[mask_rms, "SEV_ID"].map(rms_map)
 
-        # Merge GPS gravado pelo utilizador (data/real/sev_reais_gps.csv)
+        # Merge posições completas gravadas em data/real/sev_reais_gps.csv
         if not gps_reais.empty and "SEV_ID" in gps_reais.columns:
-            g_valid = gps_reais.dropna(subset=["Latitude", "Longitude"])
-            if not g_valid.empty:
-                g_map_lat = g_valid.set_index("SEV_ID")["Latitude"]
-                g_map_lon = g_valid.set_index("SEV_ID")["Longitude"]
-                mask_g = resumo["SEV_ID"].isin(g_map_lat.index)
-                resumo.loc[mask_g, "Latitude"] = resumo.loc[mask_g, "SEV_ID"].map(g_map_lat)
-                resumo.loc[mask_g, "Longitude"] = resumo.loc[mask_g, "SEV_ID"].map(g_map_lon)
+            g_idx = gps_reais.drop_duplicates(subset=["SEV_ID"], keep="last").set_index("SEV_ID")
+            mask_g = resumo["SEV_ID"].isin(g_idx.index)
+            for col_g in ("Latitude", "Longitude", "Cota_m", "Azimute_graus",
+                          "Sistema_Referencia", "Origem_GPS", "Linha_AB2_max_m", "Dentro_da_Area_Estudo"):
+                if col_g in g_idx.columns:
+                    resumo.loc[mask_g, col_g] = resumo.loc[mask_g, "SEV_ID"].map(g_idx[col_g])
+            # Recalcular Dentro_da_Area_Estudo sobre polígono actual
+            for idx_r, row_r in resumo.iterrows():
+                lat_v, lon_v = row_r.get("Latitude"), row_r.get("Longitude")
+                orig_g = str(row_r.get("Origem_GPS", "pendente")).lower()
+                if orig_g == "pendente" or pd.isna(lat_v) or pd.isna(lon_v):
+                    resumo.at[idx_r, "Latitude"] = np.nan
+                    resumo.at[idx_r, "Longitude"] = np.nan
+                    resumo.at[idx_r, "Dentro_da_Area_Estudo"] = 0
+                else:
+                    resumo.at[idx_r, "Dentro_da_Area_Estudo"] = ponto_na_area(float(lat_v), float(lon_v), area_info)
 
     # Todas as matrizes de confusão disponíveis
     cms = {}
@@ -320,14 +380,14 @@ def carregar_dados():
     return (
         resumo, metricas, comp, imp, pontos, reais_prev,
         cms, brier_ece, t4_classes, curvas_reais, inv5_reais, inv_prelim,
-        comp_cal, dominio_cal, cam_reais_prev,
+        comp_cal, dominio_cal, cam_reais_prev, area_info, hist_reais, gps_reais, reg_reais,
     )
 
 
 (
     resumo, metricas, comp, imp, pontos, reais_prev,
     cms, brier_ece, t4_classes, curvas_reais, inv5_reais, inv_prelim,
-    comp_cal, dominio_cal, cam_reais_prev,
+    comp_cal, dominio_cal, cam_reais_prev, area_info, hist_reais, gps_reais, reg_reais,
 ) = carregar_dados()
 
 
@@ -637,25 +697,51 @@ def _gerar_pbip_em_cache(sev_ids_tuple: tuple, f_json: str, inv_json: str, met_j
     )
 
 
-# ── Mapa HTML — v3.5: Cabo Ledo real (-9.65°S, 13.25°E), fronteira + filtro ──
-def _gerar_mapa_html(df: pd.DataFrame, seleccionado: str | None = None) -> str:
-    """Gera mapa Leaflet interactivo sobre Cabo Ledo com fronteira e filtro de classe."""
+# ── Mapa HTML — v3.3: Cabo Ledo real, polígono GeoJSON, linhas dispositivo + filtro ──
+def _gerar_mapa_html(
+    df: pd.DataFrame,
+    area_info: dict | None = None,
+    seleccionado: str | None = None,
+) -> str:
+    """Gera mapa Leaflet interactivo com polígono da área de estudo, SEVs reais e linhas de dispositivo."""
+    info_a = area_info if area_info is not None else carregar_area_estudo()
     df_map = df.dropna(subset=["Latitude", "Longitude"]).copy()
 
     pot_col  = "Potencial" if "Potencial" in df.columns else "classe_prevista"
     conf_col = "Confianca" if "Confianca" in df.columns else "confianca"
 
     sev_list = []
+    coord_seen: dict[tuple[float, float], int] = {}
     for _, r in df_map.iterrows():
+        lat_v = float(r["Latitude"])
+        lon_v = float(r["Longitude"])
         pot  = str(r.get(pot_col, "")).lower().strip() or "medio"
-        conf = float(r.get(conf_col, 0.5) or 0.5)
+        conf_raw = r.get(conf_col, np.nan)
+        conf = float(conf_raw) if pd.notna(conf_raw) else 0.0
+        orig_gps = str(r.get("Origem_GPS", "ficticio_placeholder")).strip()
+        eh_ph = orig_gps == "ficticio_placeholder"
+        ab2_m = r.get("Linha_AB2_max_m", r.get("AB2_max_m", np.nan))
+        az_g  = r.get("Azimute_graus", np.nan)
+        linha_pts = linha_dispositivo_coords(lat_v, lon_v, ab2_m, az_g)
+        dentro_a = int(r.get("Dentro_da_Area_Estudo", ponto_na_area(lat_v, lon_v, info_a)))
+
+        key_c = (round(lat_v, 5), round(lon_v, 5))
+        idx_mesmo = coord_seen.get(key_c, 0)
+        coord_seen[key_c] = idx_mesmo + 1
+
         sev_list.append({
             "id":    str(r["SEV_ID"]),
-            "lat":   float(r["Latitude"]),
-            "lon":   float(r["Longitude"]),
+            "lat":   lat_v,
+            "lon":   lon_v,
             "prev":  pot if pot in ("baixo", "medio", "alto") else "medio",
             "conf":  conf,
-            "real":  True,
+            "orig_gps": orig_gps,
+            "eh_ph": eh_ph,
+            "ab2":   float(ab2_m) if pd.notna(ab2_m) else None,
+            "az":    float(az_g) if pd.notna(az_g) else None,
+            "linha": [[p[0], p[1]] for p in linha_pts] if linha_pts else None,
+            "dentro": dentro_a,
+            "tt_dir": "right" if idx_mesmo % 2 == 0 else "left",
             "orig":  "Campo real (inversão preliminar)",
             "aquif": str(r.get("Tipo_Aquifero", "—")),
             "agua":  str(r.get("Qualidade_Agua", "—")),
@@ -663,9 +749,24 @@ def _gerar_mapa_html(df: pd.DataFrame, seleccionado: str | None = None) -> str:
             "sel":   r["SEV_ID"] == seleccionado,
         })
 
+    aneis_area_latlon = [[[float(pt[1]), float(pt[0])] for pt in ring] for ring in info_a.get("aneis_area", [])]
+    aneis_legal_latlon = [[[float(pt[1]), float(pt[0])] for pt in ring] for ring in info_a.get("aneis_legais", [])]
+
     n_total = len(df)
     n_gps = len(sev_list)
-    data_json = json.dumps({"sev": sev_list, "n_total": n_total, "n_gps": n_gps}, ensure_ascii=False)
+    n_dentro = sum(1 for s in sev_list if s["dentro"] == 1)
+    n_ph = sum(1 for s in sev_list if s["eh_ph"])
+    data_json = json.dumps({
+        "sev": sev_list,
+        "aneis_area": aneis_area_latlon,
+        "aneis_legal": aneis_legal_latlon,
+        "area_rotulo": info_a.get("rotulo", "Área de estudo"),
+        "area_ph": bool(info_a.get("eh_placeholder")),
+        "n_total": n_total,
+        "n_gps": n_gps,
+        "n_dentro": n_dentro,
+        "n_ph": n_ph,
+    }, ensure_ascii=False)
 
     return (
         r"""<!doctype html><html lang="pt"><head><meta charset="utf-8">
@@ -677,11 +778,11 @@ def _gerar_mapa_html(df: pd.DataFrame, seleccionado: str | None = None) -> str:
 body{font-family:'Inter',-apple-system,sans-serif;-webkit-font-smoothing:antialiased}
 #hdr{position:absolute;z-index:1000;top:0;left:0;right:0;background:rgba(13,33,55,0.92);backdrop-filter:blur(8px);
   color:#f1f5f9;padding:10px 20px;display:flex;align-items:center;justify-content:space-between;
-  border-bottom:2px solid rgba(26,111,180,0.5);font-size:13px}
-#hdr .title{font-weight:600;font-size:14px;letter-spacing:-0.01em}
+  border-bottom:2px solid rgba(192,57,43,0.7);font-size:13px}
+#hdr .title{font-weight:600;font-size:13.5px;letter-spacing:-0.01em}
 #hdr .badge{background:rgba(96,165,250,0.18);color:#93c5fd;padding:3px 10px;border-radius:4px;
   font-size:11px;font-weight:600;letter-spacing:0.03em}
-#filter-bar{position:absolute;z-index:999;top:50px;left:50%;transform:translateX(-50%);
+#filter-bar{position:absolute;z-index:999;top:48px;left:50%;transform:translateX(-50%);
   display:flex;gap:6px;background:rgba(13,33,55,0.88);padding:7px 14px;border-radius:6px;
   border:1px solid rgba(255,255,255,0.15);backdrop-filter:blur(6px);white-space:nowrap}
 #filter-bar span{color:#94a3b8;font-size:11px;line-height:2.2;margin-right:4px;font-family:'Inter',sans-serif}
@@ -693,18 +794,20 @@ body{font-family:'Inter',-apple-system,sans-serif;-webkit-font-smoothing:antiali
 .fbtn.a-alto{border-color:#1a8a5c;color:#1a8a5c;background:rgba(26,138,92,0.15)}
 .fbtn.a-medio{border-color:#d4a017;color:#d4a017;background:rgba(212,160,23,0.15)}
 .fbtn.a-baixo{border-color:#c0392b;color:#c0392b;background:rgba(192,57,43,0.15)}
-#no-gps-banner{position:absolute;z-index:998;bottom:24px;left:50%;transform:translateX(-50%);
-  background:rgba(13,33,55,0.92);color:#fde68a;border:1px solid rgba(245,183,61,0.5);
-  padding:9px 18px;border-radius:6px;font-size:12px;font-weight:500;text-align:center;
+#fict-banner{position:absolute;z-index:998;bottom:22px;left:50%;transform:translateX(-50%);
+  background:rgba(120,53,15,0.92);color:#fef3c7;border:1px solid rgba(245,158,11,0.7);
+  padding:7px 15px;border-radius:6px;font-size:11.5px;font-weight:600;text-align:center;
   box-shadow:0 4px 12px rgba(0,0,0,0.3);display:none}
 .loc-tag{background:rgba(13,33,55,0.9);color:#f8fafc;border:1px solid rgba(255,255,255,0.25);
   border-radius:5px;padding:3px 8px;font-size:11px;font-weight:600;
   box-shadow:0 2px 8px rgba(0,0,0,0.3);letter-spacing:0.01em}
 .loc-tag::before{display:none}
-.legend{background:rgba(255,255,255,0.95);backdrop-filter:blur(4px);padding:12px 14px;
-  border-radius:6px;font-size:12px;line-height:1.8;box-shadow:0 1px 4px rgba(0,0,0,0.12);
-  border:1px solid #e2e8f0;color:#334155}
-.legend b{font-size:12.5px;color:#0f172a;display:block;margin-bottom:4px}
+.ph-marker{width:16px;height:16px;transform:rotate(45deg);border:2.5px dashed #fef3c7;
+  box-shadow:0 1px 4px rgba(0,0,0,0.45);border-radius:2px}
+.legend{background:rgba(255,255,255,0.96);backdrop-filter:blur(4px);padding:11px 14px;
+  border-radius:6px;font-size:11.5px;line-height:1.75;box-shadow:0 1px 4px rgba(0,0,0,0.15);
+  border:1px solid #e2e8f0;color:#334155;max-width:255px}
+.legend b{font-size:12px;color:#0f172a;display:block;margin-bottom:4px}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px;vertical-align:middle}
 .legend .note{font-size:10.5px;color:#64748b;line-height:1.4;margin-top:6px;
   border-top:1px solid #f1f5f9;padding-top:5px}
@@ -715,68 +818,85 @@ body{font-family:'Inter',-apple-system,sans-serif;-webkit-font-smoothing:antiali
 .leaflet-popup-content .sev-row{display:flex;justify-content:space-between;gap:14px;margin:3px 0}
 .leaflet-popup-content .sev-label{color:#64748b;font-size:11.5px}
 .leaflet-popup-content .sev-val{font-weight:600}
-.leaflet-control-layers{border-radius:6px !important;border:1px solid #e2e8f0 !important;
-  box-shadow:0 1px 4px rgba(0,0,0,0.1) !important;font-family:'Inter',sans-serif !important;
-  font-size:12px !important;color:#334155 !important}
-.leaflet-control-zoom a{border-color:#e2e8f0 !important;color:#475569 !important;
-  font-size:16px !important;width:32px !important;height:32px !important;line-height:32px !important}
-.leaflet-control-zoom{border-radius:6px !important;overflow:hidden;border:1px solid #e2e8f0 !important;
-  box-shadow:0 1px 3px rgba(0,0,0,0.08) !important}
-.leaflet-control-scale-line{border-color:#94a3b8 !important;color:#64748b !important;
-  font-size:10px !important;background:rgba(255,255,255,0.8) !important;border-radius:2px !important}
 </style></head><body>
 <div id="hdr">
-  <span class="title">Cabo Ledo &mdash; SEVs reais de campo (potencial previsto)</span>
-  <span class="badge" id="hdr-badge">SEVs REAIS &middot; INVERSÃO PRELIMINAR</span>
+  <span class="title">Cabo Ledo &mdash; SEVs reais de campo &amp; delimitação da área de estudo</span>
+  <span class="badge" id="hdr-badge">SEVs REAIS</span>
 </div>
 <div id="filter-bar">
   <span>Filtrar:</span>
   <button class="fbtn a-all" id="fa" onclick="filtrar('all')">Todas</button>
-  <button class="fbtn"       id="fA" onclick="filtrar('alto')">Alto</button>
-  <button class="fbtn"       id="fM" onclick="filtrar('medio')">Médio</button>
-  <button class="fbtn"       id="fB" onclick="filtrar('baixo')">Baixo</button>
+  <button class="fbtn"       id="fA" onclick="filtrar('alto')">✔ Alto</button>
+  <button class="fbtn"       id="fM" onclick="filtrar('medio')">! Médio</button>
+  <button class="fbtn"       id="fB" onclick="filtrar('baixo')">✖ Baixo</button>
 </div>
-<div id="no-gps-banner"></div>
+<div id="fict-banner"></div>
 <div id="map"></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 const D=__DATA__;
 const COL={baixo:'#c0392b',medio:'#d4a017',alto:'#1a8a5c'};
 const NM={baixo:'Baixo',medio:'Médio',alto:'Alto'};
+const ICO={baixo:'✖',medio:'!',alto:'✔'};
 const SAT=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Imagem (c) Esri'});
-const OSM=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'(c) OpenStreetMap'});
-const map=L.map('map',{layers:[SAT],zoomControl:false});
+const OSM=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'(c) OpenStreetMap contributors'});
+const map=L.map('map',{layers:[OSM],zoomControl:false});
 L.control.zoom({position:'topright'}).addTo(map);
 
-// Delimitação da área de estudo — Cabo Ledo, Angola (~9.65 S, 13.25 E)
-const BOUND=[[[-9.600,13.195],[-9.600,13.305],[-9.705,13.305],[-9.705,13.195],[-9.600,13.195]]];
-const poly=L.polygon(BOUND,{color:'#f5b73d',weight:2.5,opacity:0.95,fillColor:'rgba(245,183,61,0.08)',
-  fillOpacity:1,dashArray:'7 4'}).addTo(map)
-  .bindTooltip('Área de estudo — Cabo Ledo',{permanent:false,direction:'top',className:'loc-tag'});
+const zonaGroup=L.layerGroup().addTo(map);
+const polyBounds=L.latLngBounds([]);
+D.aneis_area.forEach(ring=>{
+  const p=L.polygon(ring,{color:'#c0392b',weight:2.8,opacity:0.95,fillColor:'#c0392b',fillOpacity:0.12}).addTo(zonaGroup);
+  p.bindTooltip(D.area_rotulo,{permanent:false,direction:'top',className:'loc-tag'});
+  polyBounds.extend(p.getBounds());
+});
+D.aneis_legal.forEach(ring=>{
+  const p=L.polygon(ring,{color:'#7f1d1d',weight:2.0,opacity:0.9,fill:false,dashArray:'7 5'}).addTo(zonaGroup);
+  p.bindTooltip('Limite legal (tracejado)',{permanent:false,direction:'top',className:'loc-tag'});
+  polyBounds.extend(p.getBounds());
+});
 
 const markers=[];
 const mg=L.layerGroup().addTo(map);
 const mk=s=>{
-  const isSel=s.sel;
-  const r=isSel?11:9, w=isSel?3:2.5;
+  const grp=L.layerGroup();
   const fc=COL[s.prev]||'#60a5fa';
-  const m=L.circleMarker([s.lat,s.lon],{radius:r,weight:w,color:'#ffffff',
-    fillColor:fc,fillOpacity:0.95});
-  const pot=NM[s.prev]||s.prev, pc=COL[s.prev]||'#64748b';
-  const bg='<span style="background:#dbeafe;color:#1e40af;padding:2px 7px;border-radius:3px;font-size:10px;font-weight:600">CAMPO REAL</span>';
-  m.bindPopup('<div class="sev-id">'+s.id+' '+bg+'</div>'+
+  if(s.linha){
+    const ln=L.polyline(s.linha,{color:s.eh_ph?'#d97706':'#0d2137',weight:2.5,dashArray:s.eh_ph?'5 4':null,opacity:0.9});
+    ln.bindTooltip(s.id+' · linha '+(s.ab2? (2*s.ab2).toFixed(0)+' m':'')+(s.eh_ph?' (posição a confirmar)':''),{sticky:true});
+    ln.addTo(grp);
+  }
+  let m;
+  if(s.eh_ph){
+    const sz=s.sel?18:15;
+    const ic=L.divIcon({className:'',html:'<div class="ph-marker" style="width:'+sz+'px;height:'+sz+'px;background:'+fc+'"></div>',iconSize:[sz,sz],iconAnchor:[sz/2,sz/2]});
+    m=L.marker([s.lat,s.lon],{icon:ic});
+  }else{
+    m=L.circleMarker([s.lat,s.lon],{radius:s.sel?11:9,weight:s.sel?3:2.5,color:'#ffffff',fillColor:fc,fillOpacity:0.95});
+  }
+  const pot=NM[s.prev]||s.prev, ico=ICO[s.prev]||'•', pc=COL[s.prev]||'#64748b';
+  const origTag=s.eh_ph
+    ?'<span style="background:#fef3c7;color:#92400e;padding:2px 7px;border-radius:3px;font-size:10px;font-weight:600">POSIÇÃO FICTÍCIA / A CONFIRMAR</span>'
+    :'<span style="background:#dcfce7;color:#166534;padding:2px 7px;border-radius:3px;font-size:10px;font-weight:600">GPS '+s.orig_gps.toUpperCase()+'</span>';
+  const areaTxt=s.dentro===1?'✔ Dentro da área de estudo':'⚠ Fora da área de estudo';
+  const azTxt=s.az!==null?(s.az.toFixed(0)+'° (AB/2 máx '+(s.ab2||'—')+' m)'):'—';
+  m.bindPopup('<div class="sev-id">'+s.id+' '+origTag+'</div>'+
     '<div class="sev-local">'+s.orig+'</div>'+
     '<div style="margin-top:6px;border-top:1px solid #e2e8f0;padding-top:6px">'+
       '<div class="sev-row"><span class="sev-label">Potencial</span>'+
-        '<span class="sev-val" style="color:'+pc+'">'+pot+' ('+(s.conf*100).toFixed(0)+'%)</span></div>'+
+        '<span class="sev-val" style="color:'+pc+'">'+ico+' '+pot+' ('+(s.conf*100).toFixed(0)+'%)</span></div>'+
+      '<div class="sev-row"><span class="sev-label">Área de estudo</span><span class="sev-val">'+areaTxt+'</span></div>'+
+      '<div class="sev-row"><span class="sev-label">Azimute / linha</span><span class="sev-val">'+azTxt+'</span></div>'+
       '<div class="sev-row"><span class="sev-label">Nível freático</span><span class="sev-val">'+s.nf+'</span></div>'+
       '<div class="sev-row"><span class="sev-label">Aquífero</span><span class="sev-val">'+s.aquif+'</span></div>'+
       '<div class="sev-row"><span class="sev-label">Qualidade água</span><span class="sev-val">'+s.agua+'</span></div>'+
     '</div>');
-  m.bindTooltip(s.id,{permanent:true,direction:'right',offset:[8,0],className:'loc-tag'});
-  m._d=s; return m;
+  const tagTxt=s.eh_ph?(s.id+' (a confirmar)'):s.id;
+  m.bindTooltip(tagTxt,{permanent:true,direction:s.tt_dir||'right',offset:[10,0],className:'loc-tag'});
+  m.addTo(grp);
+  grp._d=s; return grp;
 };
-D.sev.forEach(s=>{const m=mk(s);markers.push(m);mg.addLayer(m);});
+D.sev.forEach(s=>{const g=mk(s);markers.push(g);mg.addLayer(g);});
 
 const BTNS={all:'fa',alto:'fA',medio:'fM',baixo:'fB'};
 const CLS={all:'a-all',alto:'a-alto',medio:'a-medio',baixo:'a-baixo'};
@@ -786,33 +906,40 @@ function filtrar(cls){
     if(b) b.className='fbtn'+(k===cls?' '+CLS[k]:'');
   });
   mg.clearLayers();
-  markers.forEach(m=>{
-    const s=m._d;
-    if(cls==='all'||s.prev===cls) mg.addLayer(m);
+  markers.forEach(g=>{
+    if(cls==='all'||g._d.prev===cls) mg.addLayer(g);
   });
 }
 
-document.getElementById('hdr-badge').innerText = D.n_gps + ' / ' + D.n_total + ' SEVs COM GPS';
-if(D.sev.length){
-  const lt=D.sev.map(s=>s.lat),ln=D.sev.map(s=>s.lon);
-  map.fitBounds([[Math.min(...lt,-9.705)-0.02,Math.min(...ln,13.195)-0.02],
-                 [Math.max(...lt,-9.600)+0.02,Math.max(...ln,13.305)+0.02]]);
-}else{
-  map.fitBounds(poly.getBounds().pad(0.18));
-  const bn=document.getElementById('no-gps-banner');
+document.getElementById('hdr-badge').innerText = D.n_dentro + ' SEVs dentro da área de estudo · ' + D.n_gps + '/' + D.n_total + ' c/ GPS';
+if(D.area_ph || D.n_ph>0){
+  const bn=document.getElementById('fict-banner');
   bn.style.display='block';
-  bn.innerText='Área delimitada de Cabo Ledo · ' + D.n_total + ' SEV(s) reais com GPS pendente (adicione coordenadas no painel abaixo).';
+  bn.innerText='COORDENADAS FICTÍCIAS (PLACEHOLDER) · ' + D.area_rotulo + ' · substituir pelos valores reais de GPS.';
+}
+if(polyBounds.isValid()){
+  const bAll=L.latLngBounds(polyBounds.getSouthWest(), polyBounds.getNorthEast());
+  D.sev.forEach(s=>bAll.extend([s.lat, s.lon]));
+  map.fitBounds(bAll.pad(0.18));
+}else if(D.sev.length){
+  const bS=L.latLngBounds(D.sev.map(s=>[s.lat,s.lon]));
+  map.fitBounds(bS.pad(0.35));
+}else{
+  map.setView([-9.655, 13.233], 13);
 }
 
-L.control.layers({'Satélite':SAT,'Mapa de ruas':OSM},{},{collapsed:false,position:'topright'}).addTo(map);
+L.control.layers({'Mapa de ruas (OSM)':OSM,'Satélite (Esri)':SAT},{'Zona de estudo':zonaGroup},{collapsed:false,position:'topright'}).addTo(map);
 L.control.scale({imperial:false,position:'bottomleft'}).addTo(map);
 const lg=L.control({position:'bottomright'});
 lg.onAdd=()=>{
   const d=L.DomUtil.create('div','legend');
   d.innerHTML='<b>Potencial aquífero (SEVs reais)</b>'+
-    ['alto','medio','baixo'].map(k=>'<div><i style="background:'+COL[k]+'"></i>'+NM[k]+'</div>').join('')+
-    '<div style="margin-top:5px;border-top:2px dashed #f5b73d;padding-top:4px;color:#78640a;font-size:10.5px">-- Limite área de estudo (Cabo Ledo)</div>'+
-    '<div class="note">' + D.n_gps + ' de ' + D.n_total + ' SEVs reais georreferenciadas</div>';
+    ['alto','medio','baixo'].map(k=>'<div><i style="background:'+COL[k]+'"></i>'+ICO[k]+' '+NM[k]+'</div>').join('')+
+    '<div style="margin-top:5px;border-top:1px solid #e2e8f0;padding-top:4px;font-size:10.5px">' +
+      '<span style="display:inline-block;width:10px;height:10px;background:#d4a017;transform:rotate(45deg);border:1.5px dashed #78350f;margin-right:6px"></span>Posição fictícia / a confirmar<br>' +
+      '<span style="color:#c0392b;font-weight:700">━━</span> '+D.area_rotulo+
+    '</div>'+
+    '<div class="note">' + D.n_dentro + ' de ' + D.n_gps + ' SEVs dentro da área de estudo</div>';
   return d;
 };
 lg.addTo(map);
@@ -820,7 +947,61 @@ lg.addTo(map);
     ).replace("__DATA__", data_json)
 
 
-# ── Sidebar (Sem Administração · Foco SEVs Reais · Botões Exportar Limpos) ───
+# ── Helper partilhado para campos de posição (WGS84 / UTM 33S / pendente) ─────
+def _render_campos_posicao(
+    prefix: str,
+    lat_def: float = -9.65,
+    lon_def: float = 13.233,
+    cota_def: float = 0.0,
+    az_def: float = 90.0,
+    permite_pendente: bool = True,
+) -> dict:
+    """Renderiza controlos de posição em WGS84 ou UTM 33S e devolve validação + coordenadas."""
+    opcoes = ["WGS84 (graus decimais)", "UTM 33S (EPSG:32733)"]
+    if permite_pendente:
+        opcoes.append("GPS pendente")
+    modo_c = st.radio("Sistema de coordenadas", opcoes, horizontal=True, key=f"{prefix}_sist")
+
+    if modo_c == "GPS pendente":
+        c1, c2 = st.columns(2)
+        cota_v = c1.number_input("Cota (m, opcional)", value=float(cota_def), min_value=-500.0, max_value=6000.0, key=f"{prefix}_cota_p")
+        az_v = c2.number_input("Azimute (° N=0, E=90)", value=float(az_def), min_value=0.0, max_value=360.0, key=f"{prefix}_az_p")
+        val = validar_coordenadas(None, None, cota_m=cota_v, azimute_graus=az_v, pendente=True)
+        return {"pendente": True, "val": val, "sistema": "WGS84", "origem_default": "pendente"}
+
+    if "UTM" in modo_c:
+        from src.geoespacial import wgs84_para_utm
+        e_def, n_def = wgs84_para_utm(lat_def, lon_def, 33, "S")
+        c1, c2, c3, c4 = st.columns(4)
+        e_in = c1.number_input("Easting (m)", value=float(e_def), format="%.2f", key=f"{prefix}_east")
+        n_in = c2.number_input("Northing (m)", value=float(n_def), format="%.2f", key=f"{prefix}_north")
+        cota_v = c3.number_input("Cota (m)", value=float(cota_def), min_value=-500.0, max_value=6000.0, key=f"{prefix}_cota_u")
+        az_v = c4.number_input("Azimute (°)", value=float(az_def), min_value=0.0, max_value=360.0, key=f"{prefix}_az_u")
+        val = validar_coordenadas(e_in, n_in, sistema="EPSG:32733", cota_m=cota_v, azimute_graus=az_v)
+        if val["ok"]:
+            st.caption(f"Conversão WGS84: Latitude `{val['lat']:.6f}°`, Longitude `{val['lon']:.6f}°` (EPSG:32733)")
+        else:
+            st.error(val["erro"])
+        return {"pendente": False, "val": val, "sistema": "EPSG:32733", "easting": e_in, "northing": n_in, "origem_default": "medido_gps"}
+
+    c1, c2, c3, c4 = st.columns(4)
+    lat_in = c1.number_input("Latitude (°)", value=float(lat_def), format="%.6f", key=f"{prefix}_lat")
+    lon_in = c2.number_input("Longitude (°)", value=float(lon_def), format="%.6f", key=f"{prefix}_lon")
+    cota_v = c3.number_input("Cota (m)", value=float(cota_def), min_value=-500.0, max_value=6000.0, key=f"{prefix}_cota_w")
+    az_v = c4.number_input("Azimute (°)", value=float(az_def), min_value=0.0, max_value=360.0, key=f"{prefix}_az_w")
+    val = validar_coordenadas(lat_in, lon_in, sistema="WGS84", cota_m=cota_v, azimute_graus=az_v)
+    if not val["ok"]:
+        st.error(val["erro"])
+    return {"pendente": False, "val": val, "sistema": "WGS84", "origem_default": "medido_gps"}
+
+
+@st.cache_data(ttl=120)
+def _gerar_mapa_cartografico_em_cache(f_json: str, fmt: str, incluir_sim: bool = True) -> bytes:
+    df_r = pd.read_json(io.StringIO(f_json))
+    return gerar_mapa_cartografico(df_r, formato=fmt, incluir_simuladas=incluir_sim)
+
+
+# ── Sidebar (Upload · Filtros · Exportar · Mapa Cartográfico · Admin) ────────
 with st.sidebar:
     st.markdown("""
     <div class="sidebar-brand">
@@ -828,6 +1009,14 @@ with st.sidebar:
         <div class="sidebar-brand-text">Cabo Ledo<span>SEVs Reais de Campo</span></div>
     </div>
     """, unsafe_allow_html=True)
+
+    if _is_admin():
+        st.markdown(
+            '<div style="background:#dcfce7;color:#166534;padding:5px 10px;border-radius:6px;'
+            'font-size:0.74rem;font-weight:700;margin-bottom:10px;display:flex;align-items:center;gap:6px">'
+            '<span class="material-symbols-rounded" style="font-size:15px">admin_panel_settings</span>ADMINISTRADOR ACTIVO</div>',
+            unsafe_allow_html=True,
+        )
 
     # ── Upload ────────────────────────────────────────────────────────────────
     st.markdown(f'<div class="sidebar-section">{icon("add_circle", 14, "#94a3b8")}Adicionar nova SEV real</div>',
@@ -906,7 +1095,7 @@ with st.sidebar:
         <span class="sidebar-stat-value">{n_fil} / {n_tot}</span>
     </div>""", unsafe_allow_html=True)
 
-    # ── Exportar (sem HTML nos rótulos, Power BI directo) ────────────────────
+    # ── Exportar & Mapa cartográfico (sempre em memória) ──────────────────────
     st.markdown(f'<div class="sidebar-section">{icon("download", 14, "#94a3b8")}Exportar</div>',
                 unsafe_allow_html=True)
 
@@ -955,6 +1144,61 @@ with st.sidebar:
         except Exception as e:
             st.error(f"Erro ao preparar Power BI: {e}")
 
+        st.markdown(f'<div class="sidebar-section">{icon("map", 14, "#94a3b8")}Gerar mapa da área de estudo</div>',
+                    unsafe_allow_html=True)
+        incluir_sim_cart = st.checkbox("Incluir SEVs simuladas no mapa impresso", value=True, key="cart_sim")
+        try:
+            f_json_c = f.to_json(orient="records")
+            c_png, c_pdf = st.columns(2)
+            c_png.download_button(
+                "PNG",
+                _gerar_mapa_cartografico_em_cache(f_json_c, "png", incluir_sim_cart),
+                "mapa_area_estudo_cabo_ledo.png",
+                "image/png",
+                icon=":material/image:",
+                use_container_width=True,
+            )
+            c_pdf.download_button(
+                "PDF",
+                _gerar_mapa_cartografico_em_cache(f_json_c, "pdf", incluir_sim_cart),
+                "mapa_area_estudo_cabo_ledo.pdf",
+                "application/pdf",
+                icon=":material/picture_as_pdf:",
+                use_container_width=True,
+            )
+        except Exception as e:
+            st.error(f"Erro ao gerar mapa cartográfico: {e}")
+
+    # ── Administrador (gravação, edição GPS e backup) ─────────────────────────
+    st.markdown(f'<div class="sidebar-section">{icon("lock", 14, "#94a3b8")}Administração</div>',
+                unsafe_allow_html=True)
+    with st.expander("🔐 Administrador", expanded=False):
+        if _is_admin():
+            st.success("Sessão de administrador activa.")
+            if _store.disco_efemero():
+                st.warning("Disco efémero detectado: faça backup regular em ZIP.")
+            st.download_button(
+                "Descarregar base real (.zip)",
+                _store.exportar_zip(),
+                "base_real_cabo_ledo.zip",
+                "application/zip",
+                use_container_width=True,
+            )
+            if st.button("Terminar sessão", use_container_width=True, key="btn_admin_logout"):
+                st.session_state["admin_ok"] = False
+                st.rerun()
+        else:
+            pw_in = st.text_input("Palavra-passe (ADMIN_PASSWORD)", type="password", key="admin_pw_input")
+            if st.button("Entrar como administrador", use_container_width=True, key="btn_admin_login"):
+                if _obter_admin_password() is None:
+                    st.error("ADMIN_PASSWORD não configurada no servidor (st.secrets ou variável de ambiente).")
+                elif _verificar_admin(pw_in):
+                    st.session_state["admin_ok"] = True
+                    st.rerun()
+                else:
+                    st.error("Palavra-passe incorrecta.")
+            st.caption("Visitantes podem explorar, pré-visualizar ficheiros carregados e exportar.")
+
 
 # ── KPIs globais ──────────────────────────────────────────────────────────────
 n_sev     = len(f) if not f.empty else 0
@@ -999,41 +1243,68 @@ with aba1:
     section("Mapa da zona de estudo — Cabo Ledo", "map",
             "área delimitada e georreferenciação das SEVs reais")
 
+    if area_info.get("aviso"):
+        st.warning(area_info["aviso"], icon=":material/warning:")
+    elif area_info.get("eh_placeholder"):
+        st.info("Área de estudo esquemática (fictícia / placeholder) carregada de `data/real/area_estudo.geojson`. "
+                "Posições marcadas como `ficticio_placeholder` são provisórias até receber o GPS real.", icon=":material/info:")
+
     if not f.empty:
         sel_sev = f_sevs[0] if len(f_sevs) == 1 else None
-        mapa_html = _gerar_mapa_html(f, seleccionado=sel_sev)
-        components.html(mapa_html, height=540, scrolling=False)
-        st.caption("Use os botões no topo do mapa para filtrar SEVs por classe prevista (Alto · Médio · Baixo).")
+        mapa_html = _gerar_mapa_html(f, area_info=area_info, seleccionado=sel_sev)
+        components.html(mapa_html, height=555, scrolling=False)
+        n_area_vis = int((f.get("Dentro_da_Area_Estudo", pd.Series(0, index=f.index)) == 1).sum())
+        st.caption(f"{n_area_vis} SEVs dentro da área de estudo · Use os botões no topo do mapa para filtrar SEVs por classe prevista (Alto · Médio · Baixo).")
     else:
         st.info("Sem SEVs reais para mostrar com os filtros actuais.")
 
-    # Painel rápido para adicionar GPS se houver SEVs reais sem coordenadas
-    reais_sem_gps_vg = (
-        f[f["Latitude"].isna() | f["Longitude"].isna()]
-        if not f.empty and "Latitude" in f.columns else pd.DataFrame()
-    )
-    if not reais_sem_gps_vg.empty:
-        with st.expander(
-            f"Adicionar coordenadas GPS para plotar no mapa ({len(reais_sem_gps_vg)} pendente(s))",
-            icon=":material/add_location_alt:",
-            expanded=False,
-        ):
-            st.caption("Coordenadas da área de Cabo Ledo situam-se aproximadamente em Latitude -9.65° e Longitude 13.25°.")
-            col_g1, col_g2, col_g3, col_g4 = st.columns([1.2, 1, 1, 1])
-            sev_gps_sel = col_g1.selectbox(
-                "SEV real",
-                reais_sem_gps_vg["SEV_ID"].tolist(),
-                key="vg_gps_sev",
-            )
-            lat_in = col_g2.number_input("Latitude", value=-9.665000, min_value=-18.5, max_value=-4.0, format="%.6f", key="vg_lat")
-            lon_in = col_g3.number_input("Longitude", value=13.245000, min_value=11.5, max_value=24.5, format="%.6f", key="vg_lon")
-            col_g4.markdown("<div style='height:26px'></div>", unsafe_allow_html=True)
-            if col_g4.button("Guardar GPS", icon=":material/save:", use_container_width=True, key="vg_save_gps"):
-                res_g = _store.actualizar_gps(sev_gps_sel, {"lat": lat_in, "lon": lon_in})
-                if res_g.get("ok"):
-                    st.cache_data.clear()
-                    st.success(f"Coordenadas guardadas para {sev_gps_sel}.")
-                    st.rerun()
+    # Painel "Editar informações" (somente administrador — substitui placeholders por GPS real + cota + azimute)
+    reais_todos_ids = sorted(resumo["SEV_ID"].dropna().unique().tolist()) if not resumo.empty else []
+    if reais_todos_ids:
+        n_pend_gps = int((resumo["Latitude"].isna() | resumo["Longitude"].isna()).sum()) if "Latitude" in resumo.columns else 0
+        titulo_edit = "Editar informações e posição GPS (administrador)" + (
+            f" — {n_pend_gps} pendente(s)" if n_pend_gps else ""
+        )
+        with st.expander(titulo_edit, icon=":material/edit_location_alt:", expanded=False):
+            if not _is_admin():
+                st.info("Modo leitura: inicie sessão como **administrador** na barra lateral para substituir posições placeholder, editar coordenadas (WGS84 / UTM 33S) ou actualizar a área de estudo.")
+            else:
+                sev_edit_sel = st.selectbox("SEV real a editar", reais_todos_ids, key="vg_edit_sev")
+                row_e = resumo[resumo["SEV_ID"] == sev_edit_sel].iloc[0]
+                lat_d = float(row_e["Latitude"]) if pd.notna(row_e.get("Latitude")) else -9.65
+                lon_d = float(row_e["Longitude"]) if pd.notna(row_e.get("Longitude")) else 13.233
+                cota_d = float(row_e["Cota_m"]) if pd.notna(row_e.get("Cota_m")) else 0.0
+                az_d = float(row_e["Azimute_graus"]) if pd.notna(row_e.get("Azimute_graus")) else 90.0
+
+                pos_e = _render_campos_posicao("vg_ed", lat_d, lon_d, cota_d, az_d, permite_pendente=True)
+                col_eo1, col_eo2 = st.columns(2)
+                orig_opts = ["medido_gps", "digitalizado", "ficticio_placeholder", "pendente"]
+                orig_e = col_eo1.selectbox("Origem do GPS", orig_opts, index=0 if not pos_e["pendente"] else 3, key="vg_ed_orig")
+                notas_e = col_eo2.text_input("Notas / observações", value="", key="vg_ed_notas")
+
+                if st.button("Guardar alterações (GPS e metadados)", icon=":material/save:", key="vg_save_edit"):
+                    if not pos_e["val"]["ok"]:
+                        st.error(pos_e["val"]["erro"])
+                    else:
+                        v = pos_e["val"]
+                        res_g = _store.editar_informacoes_sev(sev_edit_sel, {
+                            "lat": None if pos_e["pendente"] else v["lat"],
+                            "lon": None if pos_e["pendente"] else v["lon"],
+                            "easting": pos_e.get("easting"),
+                            "northing": pos_e.get("northing"),
+                            "cota_m": v["cota_m"],
+                            "azimute_graus": v["azimute_graus"],
+                            "sistema_ref": pos_e["sistema"],
+                            "origem_gps": "pendente" if pos_e["pendente"] else orig_e,
+                            "pendente": pos_e["pendente"],
+                            "notas": notas_e or None,
+                        })
+                        if res_g.get("ok"):
+                            st.cache_data.clear()
+                            st.success(f"Informações de {sev_edit_sel} actualizadas (Origem={res_g['origem_gps']}, na área={res_g['dentro_area']}).")
+                            st.rerun()
+                        else:
+                            st.error(res_g.get("erro", "Erro ao gravar."))
 
     st.markdown("---")
     col_e, col_d = st.columns(2)
@@ -2139,11 +2410,13 @@ with aba6:
         st.markdown("---")
 
         cols_all = ["SEV_ID", "Origem", "Potencial", "Tipo_Aquifero", "Qualidade_Agua",
-                    "Confianca", "Dentro_do_dominio", "Latitude", "Longitude",
+                    "Confianca", "Dentro_do_dominio", "Dentro_da_Area_Estudo",
+                    "Latitude", "Longitude", "Cota_m", "Azimute_graus",
+                    "Sistema_Referencia", "Origem_GPS",
                     "Nivel_Freatico_m", "Espessura_Aquifero_m", "Topo_Argila_m",
                     "Topo_Substrato_m", "AB2_max_m", "Fit_RMS_Percent"]
         cols_exist_all = [c for c in cols_all if c in f.columns]
-        st.dataframe(f[cols_exist_all].round(3), use_container_width=True, hide_index=True)
+        st.dataframe(f[cols_exist_all].round(4), use_container_width=True, hide_index=True)
 
         col_d1, col_d2 = st.columns(2)
         with col_d1:
@@ -2177,52 +2450,66 @@ with aba6:
         qc_summary = curvas_reais.groupby(["SEV_ID", "QC"]).size().unstack(fill_value=0)
         st.dataframe(qc_summary, use_container_width=True)
 
-    # SEVs reais sem GPS — edição directa
+    # SEVs reais sem GPS — só administrador grava
     reais_sem_gps = (
         f[f["Latitude"].isna() | f["Longitude"].isna()]
         if not f.empty and "Latitude" in f.columns else pd.DataFrame()
     )
     if not reais_sem_gps.empty:
         st.markdown("---")
-        section("SEVs de campo sem coordenadas GPS", "location_off")
-        st.warning(f"{len(reais_sem_gps)} SEV(s) reais com GPS pendente — adicione abaixo para georreferenciar no mapa.")
-        col_dg1, col_dg2, col_dg3, col_dg4 = st.columns([1.2, 1, 1, 1])
-        sev_gps_d = col_dg1.selectbox("SEV", reais_sem_gps["SEV_ID"].tolist(), key="dados_gps_sev")
-        lat_d = col_dg2.number_input("Latitude", value=-9.665000, min_value=-18.5, max_value=-4.0, format="%.6f", key="dados_lat")
-        lon_d = col_dg3.number_input("Longitude", value=13.245000, min_value=11.5, max_value=24.5, format="%.6f", key="dados_lon")
-        col_dg4.markdown("<div style='height:26px'></div>", unsafe_allow_html=True)
-        if col_dg4.button("Guardar coordenadas", icon=":material/save:", use_container_width=True, key="dados_save_gps"):
-            res_dg = _store.actualizar_gps(sev_gps_d, {"lat": lat_d, "lon": lon_d})
-            if res_dg.get("ok"):
-                st.cache_data.clear()
-                st.success(f"Coordenadas actualizadas para {sev_gps_d}.")
-                st.rerun()
+        section("SEVs de campo sem coordenadas GPS (pendentes)", "location_off")
+        st.warning(f"{len(reais_sem_gps)} SEV(s) reais com GPS pendente — aparecem aqui até serem georreferenciadas por um administrador.")
+        if _is_admin():
+            sev_gps_d = st.selectbox("SEV", reais_sem_gps["SEV_ID"].tolist(), key="dados_gps_sev")
+            pos_d = _render_campos_posicao("dados_pend", -9.65, 13.233, 0.0, 90.0, permite_pendente=False)
+            if st.button("Guardar coordenadas", icon=":material/save:", key="dados_save_gps"):
+                if not pos_d["val"]["ok"]:
+                    st.error(pos_d["val"]["erro"])
+                else:
+                    v = pos_d["val"]
+                    res_dg = _store.actualizar_gps(sev_gps_d, {
+                        "lat": v["lat"], "lon": v["lon"],
+                        "easting": pos_d.get("easting"), "northing": pos_d.get("northing"),
+                        "cota": v["cota_m"], "azimute": v["azimute_graus"],
+                        "sistema_ref": pos_d["sistema"], "origem_gps": "medido_gps",
+                    })
+                    if res_dg.get("ok"):
+                        st.cache_data.clear()
+                        st.success(f"Coordenadas actualizadas para {sev_gps_d}.")
+                        st.rerun()
+        else:
+            st.caption("Inicie sessão como administrador para adicionar coordenadas.")
 
-    # Upload section em Dados (sem necessidade de login admin)
+    # Upload section em Dados (pré-visualização aberta a todos; gravação exclusiva de administrador)
     st.markdown("---")
     section("Adicionar nova SEV real de campo", "upload_file",
-            "formatos aceites: .stg (SuperSting), .csv, .xlsx")
+            "pré-visualização livre; gravação na base exclusiva do administrador (.stg, .csv, .xlsx)")
 
     if arq_upload is not None:
         conteudo = arq_upload.getvalue()
         if len(conteudo) > MAX_UPLOAD_MB * 1024 * 1024:
             st.error(f"Ficheiro demasiado grande (máx. {MAX_UPLOAD_MB} MB).")
-        elif arq_upload.name.lower().endswith((".exe", ".bat", ".ps1", ".sh", ".py")):
+        elif arq_upload.name.lower().endswith((".exe", ".bat", ".ps1", ".sh", ".py", ".zip")):
             st.error("Formato não permitido.")
         else:
             dup = _store.verificar_duplicado(conteudo)
             if dup:
-                st.warning(f"Este ficheiro já foi carregado (SEV: {dup}).")
+                st.warning(f"Este ficheiro já foi carregado (duplicado por SHA-256 de {dup}).")
             else:
-                with st.expander("Preencher metadados da sondagem", expanded=True):
-                    nome_sev  = st.text_input("Nome da SEV (ex: SEV05)",
-                                              value=arq_upload.name.rsplit(".", 1)[0])
-                    data_sev  = st.date_input("Data da aquisição")
-                    lat_sev   = st.number_input("Latitude (opcional, 0 = pendente)", value=0.0,
-                                                min_value=-90.0, max_value=90.0, format="%.6f")
-                    lon_sev   = st.number_input("Longitude (opcional, 0 = pendente)", value=0.0,
-                                                min_value=-180.0, max_value=180.0, format="%.6f")
+                with st.expander("Preencher metadados e posição da sondagem", expanded=True):
+                    c_m1, c_m2 = st.columns(2)
+                    nome_sev  = c_m1.text_input("Nome da SEV (ex: SEV05)",
+                                                value=arq_upload.name.rsplit(".", 1)[0])
+                    data_sev  = c_m2.date_input("Data da aquisição")
+                    pos_up = _render_campos_posicao("upload_pos", -9.65, 13.233, 0.0, 90.0, permite_pendente=True)
                     notas_sev = st.text_area("Notas", placeholder="Condições, operador…", height=70)
+
+                fora_area_flag = False
+                if pos_up["val"]["ok"] and not pos_up["pendente"] and area_info.get("aneis_area"):
+                    dentro_up = ponto_na_area(pos_up["val"]["lat"], pos_up["val"]["lon"], area_info)
+                    if dentro_up == 0:
+                        fora_area_flag = True
+                        st.warning("**fora da área de estudo: resultado fora do domínio geográfico do projecto.**", icon=":material/wrong_location:")
 
                 col_prev2, col_save2 = st.columns(2)
                 with col_prev2:
@@ -2230,12 +2517,17 @@ with aba6:
                         with st.spinner("A processar QC e inversão 1D…"):
                             try:
                                 from src.ler_sev_reais import processar_ficheiro_upload
-                                sev_id = f"REAL_{ArmazenamentoDisco._sanear_nome(nome_sev) if nome_sev else 'NOVA'}"
+                                s_clean = ArmazenamentoDisco._sanear_nome(nome_sev) if nome_sev else "NOVA"
+                                sev_id = s_clean if s_clean.upper().startswith("REAL_") else f"REAL_{s_clean}"
                                 res = processar_ficheiro_upload(conteudo, arq_upload.name, sev_id)
                                 st.session_state["upload_preview"] = res
                                 st.session_state["upload_sev_id"]  = sev_id
                                 if res.get("erro"):
                                     st.error(f"Erro: {res['erro']}")
+                                elif res.get("parcial"):
+                                    st.warning(f"SEV incompleta (parcial): {res.get('n_registos', 0)} registos válidos. Sem inversão nem previsão.")
+                                    for av in res.get("avisos", []):
+                                        st.warning(av)
                                 else:
                                     st.success(f"Processado: {res.get('n_registos', 0)} registos · RMS = {res.get('rms', 0):.1f}%")
                                     for av in res.get("avisos", []):
@@ -2259,24 +2551,54 @@ with aba6:
                                 st.error(f"Erro: {e}")
 
                 with col_save2:
-                    if st.button("Guardar na base de dados", icon=":material/save:", use_container_width=True):
+                    confirm_out = False
+                    if _is_admin() and fora_area_flag:
+                        confirm_out = st.checkbox("Confirmar gravação fora da área de estudo (administrador)", key="chk_fora_area")
+                    if st.button(
+                        "Guardar na base de dados",
+                        icon=":material/save:",
+                        use_container_width=True,
+                        disabled=not _is_admin(),
+                        help="Apenas administradores podem gravar na base partilhada." if not _is_admin() else None,
+                    ):
                         preview = st.session_state.get("upload_preview")
-                        if preview is None or preview.get("erro"):
+                        if not pos_up["val"]["ok"]:
+                            st.error(pos_up["val"]["erro"])
+                        elif preview is None or preview.get("erro"):
                             st.warning("Faça a pré-visualização sem erros primeiro.")
                         else:
                             with st.spinner("A guardar…"):
-                                gps = None
-                                if lat_sev != 0.0 or lon_sev != 0.0:
-                                    gps = {"lat": lat_sev, "lon": lon_sev}
+                                gps_payload = None
+                                if not pos_up["pendente"]:
+                                    v = pos_up["val"]
+                                    gps_payload = {
+                                        "lat": v["lat"],
+                                        "lon": v["lon"],
+                                        "easting": pos_up.get("easting"),
+                                        "northing": pos_up.get("northing"),
+                                        "cota": v["cota_m"],
+                                        "azimute": v["azimute_graus"],
+                                        "sistema_ref": pos_up["sistema"],
+                                        "origem_gps": "medido_gps",
+                                    }
                                 sev_id = st.session_state.get("upload_sev_id", "REAL_NOVA")
+                                estado_up = "parcial" if preview.get("parcial") else "inversao_preliminar"
                                 res_save = _store.guardar_sev_nova(
                                     sev_id=sev_id,
                                     curvas_df=preview.get("curvas", pd.DataFrame()),
                                     inversao_df=preview.get("inversao", pd.DataFrame()),
-                                    gps=gps,
-                                    metadados={"nome": nome_sev, "data": str(data_sev),
-                                               "notas": notas_sev, "origem_arquivo": arq_upload.name},
+                                    gps=gps_payload,
+                                    metadados={
+                                        "nome": nome_sev,
+                                        "data": str(data_sev),
+                                        "cota_m": pos_up["val"]["cota_m"],
+                                        "azimute_graus": pos_up["val"]["azimute_graus"],
+                                        "notas": notas_sev,
+                                        "origem_arquivo": arq_upload.name,
+                                    },
                                     conteudo_bytes=conteudo,
+                                    estado=estado_up,
+                                    confirmar_fora_area=confirm_out,
                                 )
                                 if res_save["ok"]:
                                     st.success(f"SEV '{sev_id}' guardada na base de dados.")
@@ -2286,6 +2608,47 @@ with aba6:
                                     st.error(res_save.get("erro", "Erro desconhecido."))
     else:
         st.info("Carregue um ficheiro (.stg, .csv, .xlsx) na barra lateral para adicionar uma nova SEV real.")
+
+    # Painel administrativo: gestão da área GeoJSON, histórico e remoção de SEVs adicionadas
+    if _is_admin():
+        st.markdown("---")
+        section("Painel administrativo — Área de estudo e histórico", "admin_panel_settings")
+        col_ad1, col_ad2 = st.columns(2)
+        with col_ad1:
+            arq_area = st.file_uploader("Substituir polígono da área (.geojson, .kml, .shp)", type=["geojson", "json", "kml", "shp"], key="up_area_admin")
+            if arq_area is not None and st.button("Actualizar area_estudo.geojson", key="btn_up_area"):
+                try:
+                    raw_b = arq_area.getvalue()
+                    nm_a = arq_area.name.lower()
+                    if nm_a.endswith(".kml"):
+                        gj_new = converter_kml_para_geojson(raw_b, origem="digitalizado")
+                    elif nm_a.endswith(".shp"):
+                        gj_new = converter_shp_para_geojson(raw_b, origem="digitalizado")
+                    else:
+                        gj_new = json.loads(raw_b.decode("utf-8"))
+                    ArmazenamentoDisco._escrever_atomico(ROOT / "data" / "real" / "area_estudo.geojson", json.dumps(gj_new, ensure_ascii=False, indent=2))
+                    st.cache_data.clear()
+                    st.success("Área de estudo actualizada em data/real/area_estudo.geojson.")
+                    st.rerun()
+                except Exception as exc_a:
+                    st.error(f"Erro ao converter polígono: {exc_a}")
+
+        with col_ad2:
+            if not reg_reais.empty and "SEV_ID" in reg_reais.columns:
+                sevs_added = reg_reais["SEV_ID"].dropna().tolist()
+                if sevs_added:
+                    sev_del = st.selectbox("Remover SEV adicionada", sevs_added, key="admin_del_sev")
+                    if st.button("Apagar SEV seleccionada", icon=":material/delete:", key="btn_admin_del"):
+                        res_d = _store.apagar_sev(sev_del)
+                        if res_d.get("ok"):
+                            st.cache_data.clear()
+                            st.success(f"SEV {sev_del} removida.")
+                            st.rerun()
+
+    if not hist_reais.empty:
+        st.markdown("---")
+        section("Histórico de alterações (sev_historico.csv)", "history")
+        st.dataframe(hist_reais.tail(25), use_container_width=True, hide_index=True)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -2299,7 +2662,8 @@ with aba7:
 Avaliação do potencial aquífero, tipo de aquífero, qualidade da água e profundidades hidrogeológicas em **Cabo Ledo (Angola)** a partir de Sondagens Eléctricas Verticais (SEVs) reais de campo.
 
 ### Dados em Análise
-- **Sondagens operacionais no painel:** exclusivamente as **SEVs reais de campo** (`SEV01`, `SEV02`, `SEV04` e novas sondagens carregadas), adquiridas com resistivímetro SuperSting R8-IP. (`SEV3` está incompleta nos ficheiros originais e é excluída da inversão).
+- **Sondagens operacionais no painel:** exclusivamente as **SEVs reais de campo** (`SEV01`, `SEV02`, `SEV04`, `SEV3_parcial` incompleta e novas sondagens carregadas), adquiridas com resistivímetro SuperSting R8-IP. (`SEV3` está incompleta nos ficheiros originais e é excluída da inversão).
+- **Posição geográfica e área de estudo (v3.3):** todas as SEVs têm campos `Latitude`, `Longitude` (`WGS84`), `Cota_m`, `Azimute_graus`, `Sistema_Referencia`, `Origem_GPS` e `Dentro_da_Area_Estudo`. O painel aceita graus decimais WGS84 ou UTM 33S (`EPSG:32733`) e delimita a zona a partir de `data/real/area_estudo.geojson` (`.geojson`, `.kml` ou `.shp`), assinalando explicitamente posições e polígonos provisórios (`ficticio_placeholder`).
 - **Conjunto de treino de referência:** 1 500 perfis sintéticos com coordenadas fictícias (semente `42`) utilizados exclusivamente para treinar e testar os modelos de aprendizagem automática.
 - **Conjunto calibrado (A6):** 600 perfis simulados com **geometria de abertura** (AB/2, MN/2) das SEVs reais, ruído realista e inversão livre. Os dados calibrados demonstram melhor proximidade de domínio às SEVs reais (ver Secção 3 do separador Modelos).
 
@@ -2313,9 +2677,11 @@ Avaliação do potencial aquífero, tipo de aquífero, qualidade da água e prof
 | **T4** | Salinidade da água (SDT mg/L) | **Random Forest** (R² = 0.846 ctx1 / 0.841 ctx0) | XGBoost, SVM |
 | **T6** | Potencial por camada (AHP PROVISÓRIO / ML) | **Random Forest directo** (Acc = 87.9%) | XGBoost, SVM, Híbrido AHP |
 
-### Inversão 1D e Verificação de Domínio
+### Inversão 1D, Mapa Cartográfico e Alojamento
 - Formulação exacta de Schlumberger com MN finito e ajuste multi-início, com escolha automática do número de camadas por BIC e representação padronizada em 5 camadas para inferência.
 - A importância por permutação (`importancia_variaveis.csv`) confirma que a resistividade (`log10_Resistivity` / `log10_rho_3`) e a posição/espessura da camada (`Layer_Index` / `h_3`) governam as previsões.
+- O mapa cartográfico oficial (**PNG** e **PDF**) é gerado em memória (`BytesIO`) na barra lateral com bloco de título, polígono vermelho, SEVs, legenda, seta do norte, escala gráfica e encarte administrativo opcional (`limites_administrativos.geojson`).
+- A gravação permanente de SEVs, edição de coordenadas GPS e remoção exigem autenticação de administrador via `ADMIN_PASSWORD` (`st.secrets` ou variável de ambiente).
 
 ### Limitações
 - As SEVs reais possuem **inversão 1D preliminar**, sem confirmação por furos de sondagem em campo.
@@ -2323,5 +2689,5 @@ Avaliação do potencial aquífero, tipo de aquífero, qualidade da água e prof
 - O retreino completo do pipeline após adição de dados reais executa-se via linha de comando: `python run_all.py`.
 
 ---
-*Dashboard Cabo Ledo v3.6 · Novembro 2026 · Foco em SEVs reais · Inversão preliminar*
+*Dashboard Cabo Ledo v3.3 / v3.6 · Novembro 2026 · Foco em SEVs reais · Inversão preliminar*
     """)
