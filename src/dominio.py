@@ -231,6 +231,69 @@ def verificar_dominio_real(
     return pd.DataFrame(resultados)
 
 
+def verificar_dominio_curvas(
+    curvas_alvo_df: pd.DataFrame,
+    ids_treino: set | None = None,
+) -> pd.DataFrame:
+    """Verifica distância de domínio no espaço log10(ρa) frente às curvas simuladas de treino."""
+    ab2_ref = np.array(C.DOMINIO_AB2_INTERP, dtype=float)
+
+    cv_v2 = pd.read_csv(C.DATA_FONTE / "sev_curvas.csv")
+    if ids_treino is not None:
+        cv_v2 = cv_v2[cv_v2["SEV_ID"].isin(ids_treino)]
+    ids_v2, mat_v2, _, _, cen_v2 = _preparar_matriz_simuladas(cv_v2, C.AUDITORIA)
+
+    mats = [mat_v2] if len(mat_v2) > 0 else []
+    ids_comb = list(ids_v2)
+    cen_comb = dict(cen_v2)
+    if C.CALIBRADO_CURVAS.exists():
+        cv_cal = pd.read_csv(C.CALIBRADO_CURVAS)
+        if ids_treino is not None:
+            cv_cal = cv_cal[cv_cal["SEV_ID"].isin(ids_treino)]
+        ids_cal, mat_cal, _, _, cen_cal = _preparar_matriz_simuladas(cv_cal, C.CALIBRADO_AUDITORIA)
+        if len(mat_cal) > 0:
+            mats.append(mat_cal)
+            ids_comb.extend(ids_cal)
+            cen_comb.update(cen_cal)
+
+    mat_comb = np.vstack(mats) if mats else np.empty((0, len(ab2_ref)))
+    n_comb = len(mat_comb)
+    if n_comb > 1:
+        sq = np.sum(mat_comb ** 2, axis=1, keepdims=True)
+        dist_mat = np.sqrt(np.maximum(sq + sq.T - 2.0 * (mat_comb @ mat_comb.T), 0.0))
+        np.fill_diagonal(dist_mat, np.inf)
+        lim_comb = float(np.percentile(np.min(dist_mat, axis=1), C.DOMINIO_PERCENTIL_LIMIAR))
+    else:
+        lim_comb = 0.2178
+
+    alvo = curvas_alvo_df.copy()
+    if "QC" in alvo.columns:
+        alvo = alvo[alvo["QC"] == "ok"]
+
+    rows = []
+    for sev_id, sub in alvo.groupby("SEV_ID", sort=False):
+        v = _interpolar_curva(sub["AB_2_m"].values, sub["Apparent_Resistivity_Ohm_m"].values, ab2_ref)
+        if np.any(np.isnan(v)) or len(mat_comb) == 0:
+            rows.append({
+                "SEV_ID": sev_id, "distancia": np.nan,
+                "limiar": round(lim_comb, 4), "Dentro_do_dominio": 0,
+                "vizinhos_30_cenarios": "interpolação incompleta",
+            })
+            continue
+        d_comb = np.sqrt(np.sum((mat_comb - v) ** 2, axis=1))
+        min_d = float(np.min(d_comb))
+        idx_top = np.argsort(d_comb)[:30]
+        cnt = Counter([cen_comb.get(ids_comb[i], "?") for i in idx_top])
+        rows.append({
+            "SEV_ID": sev_id,
+            "distancia": round(min_d, 4),
+            "limiar": round(lim_comb, 4),
+            "Dentro_do_dominio": int(min_d <= lim_comb),
+            "vizinhos_30_cenarios": "; ".join(f"{c}:{n}" for c, n in cnt.most_common()),
+        })
+    return pd.DataFrame(rows)
+
+
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     df = verificar_dominio_real()

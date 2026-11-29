@@ -103,3 +103,9 @@ Experiência de referência: `docs/eval_calibrado.py` (resultados no prompt v3, 
 * **`data/real/area_estudo.geojson`**: polígono **fictício** (cápsula de 1 km à volta de P01 e P02; `Origem = ficticio_placeholder`). Substituir pelo limite real.
 * `data/_fonte_simulacao/gps_ficticio.csv`: só as 1 500 simuladas (`ficticio_aleatorio`), para uso interno e para a vista opcional "mostrar simuladas" do modo técnico.
 * Ficheiro opcional a fornecer pelo autor: `data/real/limites_administrativos.geojson` (encarte do mapa cartográfico). Nota: fontes públicas divergem sobre se Cabo Ledo é comuna de Quiçama, na província de Luanda, ou município da província de Icolo e Bengo; confirmar antes de rotular o encarte.
+
+## 11. Dados sintéticos em modo normal (v3.4)
+* Os dados reais (`data/real/`) ficam **guardados e intactos, mas não são usados** (`FONTE_DADOS = "sintetico"` em `config.py`).
+* `gps_ficticio.csv` tem agora as **2 100 simuladas** (1 500 v2 + 600 calibradas, posições fictícias); `data/real/area_estudo.geojson` é um polígono fictício à volta delas.
+* **Conjunto de demonstração:** as SEVs de **teste** (fora da amostra de treino) de cada fonte, divisão 80/20 por `SEV_ID`, semente 42, `GroupShuffleSplit`: 300 da v2 + 120 calibradas = **420**.
+* `docs/exemplos_upload/`: dois CSV de curvas **sintéticas** para demonstrar o carregamento de SEVs (`AB_2_m`, `MN_2_m`, `Apparent_Resistivity_Ohm_m`).

@@ -207,6 +207,7 @@ def validar_coordenadas(
         return {
             "ok": True, "erro": None,
             "lat": round(lat, 6), "lon": round(lon, 6),
+            "latitude": round(lat, 6), "longitude": round(lon, 6),
             "cota_m": cota_val, "azimute_graus": az_val,
             "sistema_referencia": sist,
             "x_original": a, "y_original": b,
@@ -220,6 +221,7 @@ def validar_coordenadas(
     return {
         "ok": True, "erro": None,
         "lat": round(a, 6), "lon": round(b, 6),
+        "latitude": round(a, 6), "longitude": round(b, 6),
         "cota_m": cota_val, "azimute_graus": az_val,
         "sistema_referencia": "WGS84",
         "x_original": round(b, 6), "y_original": round(a, 6),

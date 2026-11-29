@@ -68,19 +68,23 @@ def main():
             sys.exit(1)
     logger.info("── Passo 1: Dados base verificados ✓ ──")
 
-    # Passo 2: SEVs reais (.stg) opcionais
+    # Passo 2: SEVs reais (.stg) opcionais — apenas se FONTE_DADOS usar reais
     logger.info("── Passo 2: SEVs reais (.stg) ──")
-    _passo_ler_sev_reais(forcar=forcar_stg)
+    fonte_ativa = getattr(C, "FONTE_DADOS", "sintetico")
+    if fonte_ativa in ("real", "ambos"):
+        _passo_ler_sev_reais(forcar=forcar_stg)
+    else:
+        logger.info("  FONTE_DADOS='%s' — ficheiros reais de data/real/ não são lidos", fonte_ativa)
 
     # Passo 3: Dados calibrados (A6) opcionais
     logger.info("── Passo 3: Dados calibrados (A6) ──")
     if C.TREINO_SEV_CALIBRADO.exists() and C.TREINO_CAMADAS_CALIBRADO.exists():
         logger.info("  Dados calibrados presentes ✓")
-    elif (ROOT / "src" / "gerar_calibrado.py").exists() and C.REAIS_CURVAS.exists():
+    elif fonte_ativa in ("real", "ambos") and (ROOT / "src" / "gerar_calibrado.py").exists() and C.REAIS_CURVAS.exists():
         logger.info("  A gerar dados calibrados…")
         subprocess.run([sys.executable, str(ROOT / "src" / "gerar_calibrado.py"), str(ROOT)], check=True)
     else:
-        logger.info("  Sem script/curvas para calibrado — passo ignorado")
+        logger.info("  Passo ignorado (dados calibrados já em disco ou modo sintético)")
 
     # Passo 4: AHP alvo por camada + sensibilidade (N8)
     logger.info("── Passo 4: Potencial por camada AHP (N8) ──")
@@ -97,9 +101,11 @@ def main():
     from src.avaliar import avaliar_tudo
     avaliacao = avaliar_tudo(resultado)
 
-    # Passo 7: Domínio e previsão nas SEVs reais (A4 + A5)
-    logger.info("── Passo 7: Domínio e previsões reais (A4+A5) ──")
-    if C.REAIS_CURVAS.exists() and C.REAIS_INVERSAO_5CAM.exists():
+    # Passo 7: Conjunto de teste (420 SEVs) e, se aplicável, domínio/previsões reais
+    logger.info("── Passo 7: Conjunto de teste sintético (420 SEVs) e domínio ──")
+    from src.prever_reais import gerar_sevs_demo
+    gerar_sevs_demo()
+    if fonte_ativa in ("real", "ambos") and C.REAIS_CURVAS.exists() and C.REAIS_INVERSAO_5CAM.exists():
         from src.dominio import verificar_dominio_real
         from src.prever_reais import prever_reais
         dom = verificar_dominio_real()

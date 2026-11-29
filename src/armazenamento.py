@@ -46,18 +46,19 @@ def _lock(path: Path):
 
 
 class ArmazenamentoDisco:
-    """Backend de disco local em data/real/."""
+    """Backend de disco local (por defeito data/real/ ou resultados/sevs_carregadas/)."""
 
-    def __init__(self, raiz: Path):
+    def __init__(self, raiz: Path, area_path: Optional[Path] = None, verificar_stg_raiz: bool = True):
         self.raiz = Path(raiz)
         self.raiz.mkdir(parents=True, exist_ok=True)
         self._curvas = self.raiz / "sev_reais_curvas.csv"
         self._inversao = self.raiz / "sev_reais_inversao_5camadas.csv"
         self._gps = self.raiz / "sev_reais_gps.csv"
-        self._area = self.raiz / "area_estudo.geojson"
+        self._area = Path(area_path) if area_path is not None else (self.raiz / "area_estudo.geojson")
         self._registo = self.raiz / "sev_registo.csv"
         self._historico = self.raiz / "sev_historico.csv"
         self._hashes = self.raiz / "_sev_hashes.json"
+        self._verificar_stg_raiz = verificar_stg_raiz
 
     @staticmethod
     def _sanear_nome(nome: str) -> str:
@@ -77,8 +78,10 @@ class ArmazenamentoDisco:
         return hashes
 
     def _hashes_ficheiros_base(self) -> dict[str, str]:
-        """Calcula SHA-256 dos ficheiros .stg já presentes na raiz (SEV01, SEV02, SEV04, SEV3)."""
+        """Calcula SHA-256 dos ficheiros .stg já presentes na raiz (apenas quando activo)."""
         out = {}
+        if not getattr(self, "_verificar_stg_raiz", True):
+            return out
         for stg in self.raiz.glob("*.stg"):
             try:
                 h = self._hash_bytes(stg.read_bytes())
@@ -124,7 +127,8 @@ class ArmazenamentoDisco:
         return pd.DataFrame()
 
     def _area_info(self) -> dict:
-        return carregar_area_estudo(self._area)
+        p = self._area if self._area is not None else (self.raiz / "area_estudo.geojson")
+        return carregar_area_estudo(p)
 
     def disco_efemero(self) -> bool:
         try:
@@ -171,34 +175,46 @@ class ArmazenamentoDisco:
         cota_m = metadados.get("cota_m")
         azimute_g = metadados.get("azimute_graus")
 
-        if gps is not None:
-            sist = gps.get("sistema_ref", "WGS84")
-            ca = gps.get("easting") if ("UTM" in str(sist).upper() or "327" in str(sist) or "326" in str(sist)) else gps.get("lat")
-            cb = gps.get("northing") if ("UTM" in str(sist).upper() or "327" in str(sist) or "326" in str(sist)) else gps.get("lon")
+        gps_orig_raw = (
+            str(gps.get("origem_gps") or gps.get("Origem_GPS") or "").strip()
+            if gps is not None else ""
+        )
+        eh_pendente = (gps is None) or (gps_orig_raw.lower() == "pendente")
+
+        if not eh_pendente and gps is not None:
+            sist = gps.get("sistema_ref") or gps.get("Sistema_Referencia") or "WGS84"
+            ca = gps.get("easting") if ("UTM" in str(sist).upper() or "327" in str(sist) or "326" in str(sist)) else (gps.get("lat") if gps.get("lat") is not None else gps.get("Latitude"))
+            cb = gps.get("northing") if ("UTM" in str(sist).upper() or "327" in str(sist) or "326" in str(sist)) else (gps.get("lon") if gps.get("lon") is not None else gps.get("Longitude"))
             val = validar_coordenadas(
                 ca, cb, sistema=sist,
-                cota_m=gps.get("cota", cota_m),
-                azimute_graus=gps.get("azimute", azimute_g),
+                cota_m=gps.get("cota", gps.get("Cota_m", cota_m)),
+                azimute_graus=gps.get("azimute", gps.get("Azimute_graus", azimute_g)),
                 pendente=False,
             )
             if not val["ok"]:
                 return {"ok": False, "sev_id": sev_id, "erro": val["erro"]}
             lat_v, lon_v = val["lat"], val["lon"]
             dentro_area = ponto_na_area(lat_v, lon_v, area_info)
-            if info_has_poly := bool(area_info.get("aneis_area")):
+            if bool(area_info.get("aneis_area")):
                 if dentro_area == 0 and not confirmar_fora_area:
                     return {
                         "ok": False,
                         "fora_area": True,
+                        "fora_da_area": True,
                         "sev_id": sev_id,
                         "erro": "Fora da área de estudo: resultado fora do domínio geográfico do projecto (requer confirmação do administrador).",
                     }
-            orig_gps = gps.get("origem_gps", "medido_gps")
+            orig_gps = gps_orig_raw or "medido_gps"
             sist_ref = val["sistema_referencia"]
             x_orig, y_orig = val["x_original"], val["y_original"]
             cota_final, az_final = val["cota_m"], val["azimute_graus"]
         else:
-            val = validar_coordenadas(None, None, cota_m=cota_m, azimute_graus=azimute_g, pendente=True)
+            val = validar_coordenadas(
+                None, None,
+                cota_m=(gps.get("cota", gps.get("Cota_m", cota_m)) if gps else cota_m),
+                azimute_graus=(gps.get("azimute", gps.get("Azimute_graus", azimute_g)) if gps else azimute_g),
+                pendente=True,
+            )
             if not val["ok"]:
                 return {"ok": False, "sev_id": sev_id, "erro": val["erro"]}
             lat_v, lon_v = np.nan, np.nan
@@ -266,12 +282,14 @@ class ArmazenamentoDisco:
 
             # Registo
             reg_existente = self._ler_csv(self._registo)
+            origem_reg = str(metadados.get("origem", "carregada"))
+            meta_clean = {k: v for k, v in metadados.items() if k != "origem"}
             linha_reg = pd.DataFrame([{
                 "SEV_ID": sev_id,
                 "Estado": estado,
-                "Origem": "real_campo",
+                "Origem": origem_reg,
                 "Data_Carregamento": pd.Timestamp.now().isoformat(),
-                **metadados,
+                **meta_clean,
             }])
             df_reg = pd.concat([reg_existente, linha_reg], ignore_index=True)
             self._escrever_atomico(self._registo, self._df_para_bytes(df_reg))
@@ -456,7 +474,20 @@ class ArmazenamentoDisco:
 
 
 def obter_armazenamento(raiz: Optional[Path] = None) -> ArmazenamentoDisco:
+    base_proj = Path(__file__).resolve().parent.parent
     if raiz is None:
         env_raiz = os.environ.get("DATA_REAL_DIR")
-        raiz = Path(env_raiz) if env_raiz else (Path(__file__).resolve().parent.parent / "data" / "real")
+        if env_raiz:
+            return ArmazenamentoDisco(Path(env_raiz))
+        try:
+            import config as C
+            if getattr(C, "FONTE_DADOS", "sintetico") == "sintetico":
+                return ArmazenamentoDisco(
+                    getattr(C, "DIR_CARREGADAS", base_proj / "resultados" / "sevs_carregadas"),
+                    area_path=getattr(C, "AREA_ESTUDO_GEOJSON", base_proj / "data" / "real" / "area_estudo.geojson"),
+                    verificar_stg_raiz=False,
+                )
+        except Exception:
+            pass
+        raiz = base_proj / "data" / "real"
     return ArmazenamentoDisco(raiz)

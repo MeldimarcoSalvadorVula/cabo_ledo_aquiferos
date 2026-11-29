@@ -149,3 +149,16 @@ MODELOS_REGRESSAO = ["rf", "xgb"]
 
 # ── Etiqueta para dados reais ──
 ETIQUETA_REAL = "Inversão preliminar, sem verdade de campo — NÃO é validação"
+
+# ── Fonte dos dados no dashboard e pipeline (v3.4) ──
+# Valores aceites: "sintetico", "real", "ambos"
+FONTE_DADOS = "sintetico"
+# Se True, mostra a faixa amarela de aviso da v1 no topo; por defeito desligada (False)
+MOSTRAR_AVISO_DADOS = False
+
+# ── Ficheiros do conjunto de demonstração sintético (SEVs de teste fora do treino) ──
+SEVS_DEMO = DIR_RESULTADOS / "sevs_demo.csv"
+PREVISOES_DEMO = DIR_RESULTADOS / "previsoes_sev_demo.csv"
+PREVISOES_CAMADAS_DEMO = DIR_RESULTADOS / "previsoes_camadas_demo.csv"
+DIR_CARREGADAS = DIR_RESULTADOS / "sevs_carregadas"
+

@@ -153,9 +153,9 @@ class Predictor:
             d = depth[0] if isinstance(depth, np.ndarray) else depth
             linhas.append(f"**Profundidade estimada do aquífero:** {d:.1f} m")
 
-        linhas.append("")
-        linhas.append("🔬 *Estes resultados são baseados em dados SIMULADOS "
-                       "e servem como demonstração do método.*")
+        if getattr(C, "MOSTRAR_AVISO_DADOS", False):
+            linhas.append("")
+            linhas.append("*Estes resultados baseiam-se no modelo treinado em dados simulados.*")
         return "\n".join(linhas)
 
 
@@ -203,8 +203,14 @@ def prever_sev_formulario(inversao_df: pd.DataFrame) -> dict:
         classe = le_pot.inverse_transform([idx2])[0] if le_pot else idx2
         confianca = float(np.max(probas2, axis=1)[0])
         incerto = bool(confianca < C.LIMIAR_CONFIANCA)
+        cls_list2 = list(le_pot.classes_) if le_pot is not None else []
+        probs_dict = {
+            c: float(probas2[0, cls_list2.index(c)])
+            for c in ("baixo", "medio", "alto") if c in cls_list2
+        }
     else:
         classe, confianca, incerto = "indisponível", 0.0, True
+        probs_dict = {}
 
     # T5 Tipo aquífero
     tipo_aq = "indisponível"
@@ -236,6 +242,7 @@ def prever_sev_formulario(inversao_df: pd.DataFrame) -> dict:
     return {
         "potencial": str(classe or "indisponível"),
         "confianca": confianca,
+        "probabilidades": probs_dict,
         "tipo_aquifero": tipo_aq,
         "profundidade_m": profundidade,
         "incerto": incerto,
