@@ -273,7 +273,11 @@ def gerar_mapa_cartografico(
             edgecolor=_COR_POL_BORDA2, linewidth=2.0, linestyle="--", zorder=5,
         ))
 
-    # ── 3. SEVs simuladas (fundo, pequenas) ──────────────────────────────────
+    modo_sintetico = getattr(C, "FONTE_DADOS", "sintetico") == "sintetico"
+    mostrar_aviso = bool(getattr(C, "MOSTRAR_AVISO_DADOS", False))
+    modo_normal_v1 = modo_sintetico and not mostrar_aviso
+
+    # ── 3. SEVs de fundo (opcional) ──────────────────────────────────────────
     tem_sim = False
     if incluir_simuladas and df_simuladas is not None and not df_simuladas.empty:
         sim_v = df_simuladas.dropna(subset=["Latitude", "Longitude"])
@@ -292,9 +296,12 @@ def gerar_mapa_cartografico(
             )
             tem_sim = True
 
-    # ── 4. SEVs reais: linhas de dispositivo + marcadores + etiquetas ────────
-    tem_placeholder = bool(info_area.get("eh_placeholder"))
+    # ── 4. SEVs principais: linhas de dispositivo + marcadores + etiquetas ───
+    tem_placeholder = False if modo_normal_v1 else bool(info_area.get("eh_placeholder"))
     tem_medido      = False
+    tem_carregada   = False
+    n_sevs_mapa     = len(df_r_gps)
+    muitas_sevs     = n_sevs_mapa > 25
     coord_counts: dict[tuple[float, float], int] = {}
 
     for _, r in df_r_gps.iterrows():
@@ -302,56 +309,69 @@ def gerar_mapa_cartografico(
         lon_v = float(r["Longitude"])
         pot   = str(r.get("Potencial", "medio")).lower().strip()
         cor_p = _COR_POT.get(pot, _COR_SEV_REAL)
-        orig_gps = str(r.get("Origem_GPS", "ficticio_placeholder")).lower()
-        eh_ph = orig_gps == "ficticio_placeholder"
+        origem_reg = str(r.get("Origem", "")).lower().strip()
+        if origem_reg == "carregada":
+            tem_carregada = True
+
+        default_gps = "simulado" if modo_normal_v1 else "ficticio_placeholder"
+        orig_gps = str(r.get("Origem_GPS", default_gps)).lower()
+        eh_ph = False if modo_normal_v1 else (orig_gps == "ficticio_placeholder")
         if eh_ph:
             tem_placeholder = True
         else:
             tem_medido = True
 
-        # Linha do dispositivo (AB total = 2 × AB/2 máx)
-        ab2 = r.get("Linha_AB2_max_m", r.get("AB2_max_m", np.nan))
-        az  = r.get("Azimute_graus", np.nan)
-        extremos = linha_dispositivo_coords(lat_v, lon_v, ab2, az)
-        if extremos:
-            (la1, lo1), (la2, lo2) = extremos
-            ax.plot(
-                [lo1, lo2], [la1, la2],
-                color="#d97706" if eh_ph else "#0d2137",
-                linestyle="--" if eh_ph else "-",
-                linewidth=2.0, zorder=7, solid_capstyle="round",
-            )
+        # Linha do dispositivo (AB total = 2 × AB/2 máx) — omitida se mapa denso (>25)
+        if not muitas_sevs:
+            ab2 = r.get("Linha_AB2_max_m", r.get("AB2_max_m", np.nan))
+            az  = r.get("Azimute_graus", np.nan)
+            extremos = linha_dispositivo_coords(lat_v, lon_v, ab2, az)
+            if extremos:
+                (la1, lo1), (la2, lo2) = extremos
+                ax.plot(
+                    [lo1, lo2], [la1, la2],
+                    color="#d97706" if eh_ph else "#0d2137",
+                    linestyle="--" if eh_ph else "-",
+                    linewidth=2.0, zorder=7, solid_capstyle="round",
+                )
 
-        # Marcador: losango dashed = placeholder; círculo sólido = GPS real
+        # Marcador
         if eh_ph:
             ax.scatter([lon_v], [lat_v],
                        marker="D", s=100,
                        c=_COR_SEV_PH, edgecolors="#78350f",
                        linewidths=1.8, zorder=10)
+        elif origem_reg == "carregada":
+            ax.scatter([lon_v], [lat_v],
+                       marker="D", s=55 if muitas_sevs else 95,
+                       c=cor_p, edgecolors="#0d2137",
+                       linewidths=1.5, zorder=11)
         else:
             ax.scatter([lon_v], [lat_v],
-                       marker="o", s=110,
+                       marker="o", s=34 if muitas_sevs else 110,
                        c=cor_p, edgecolors="white",
-                       linewidths=2.0, zorder=10)
+                       linewidths=0.8 if muitas_sevs else 2.0,
+                       alpha=0.88 if muitas_sevs else 1.0, zorder=10)
 
-        # Etiqueta deslocada para evitar sobreposição
-        chave = (round(lat_v, 5), round(lon_v, 5))
-        idx   = coord_counts.get(chave, 0)
-        coord_counts[chave] = idx + 1
-        dy_pts = 14 if idx % 2 == 0 else -20
-        dx_pts = 12 + (idx // 2) * 16
-        suf = " (fict.)" if eh_ph else ""
-        ax.annotate(
-            f"{r['SEV_ID']}{suf}",
-            xy=(lon_v, lat_v),
-            xytext=(dx_pts, dy_pts),
-            textcoords="offset points",
-            fontsize=9, fontweight="bold", color="#0d2137",
-            bbox=dict(boxstyle="round,pad=0.25", fc="white",
-                      ec=_COR_SEV_PH if eh_ph else cor_p, lw=1.0, alpha=0.95),
-            arrowprops=dict(arrowstyle="-", color="#888888", lw=0.6),
-            zorder=15,
-        )
+        # Etiqueta deslocada (apenas até 25 SEVs para manter legibilidade)
+        if not muitas_sevs:
+            chave = (round(lat_v, 5), round(lon_v, 5))
+            idx   = coord_counts.get(chave, 0)
+            coord_counts[chave] = idx + 1
+            dy_pts = 14 if idx % 2 == 0 else -20
+            dx_pts = 12 + (idx // 2) * 16
+            suf = " (fict.)" if eh_ph else ""
+            ax.annotate(
+                f"{r['SEV_ID']}{suf}",
+                xy=(lon_v, lat_v),
+                xytext=(dx_pts, dy_pts),
+                textcoords="offset points",
+                fontsize=9, fontweight="bold", color="#0d2137",
+                bbox=dict(boxstyle="round,pad=0.25", fc="white",
+                          ec=_COR_SEV_PH if eh_ph else cor_p, lw=1.0, alpha=0.95),
+                arrowprops=dict(arrowstyle="-", color="#888888", lw=0.6),
+                zorder=15,
+            )
 
     # ── 5. Seta do Norte + Escala Gráfica ─────────────────────────────────────
     _desenhar_seta_norte(ax, x=0.955, y=0.945)
@@ -364,8 +384,8 @@ def gerar_mapa_cartografico(
         fontsize=13, fontweight="bold", color="#0d2137", y=0.975,
     )
 
-    # Aviso de coordenadas fictícias — rodapé do mapa
-    if tem_placeholder or bool(info_area.get("eh_placeholder")):
+    # Aviso de coordenadas fictícias apenas quando explicitamente activado ou em modo real com placeholder
+    if (tem_placeholder or bool(info_area.get("eh_placeholder"))) and not modo_normal_v1:
         ax.text(
             0.5, -0.055,
             "⚠  COORDENADAS FICTÍCIAS (PLACEHOLDER) — Substituir pelo GPS real de campo",
@@ -381,7 +401,7 @@ def gerar_mapa_cartografico(
     for sp in ax_leg.spines.values():
         sp.set_edgecolor("#aaaaaa"); sp.set_linewidth(0.8)
 
-    rot_area = info_area.get("rotulo", "Área de estudo")
+    rot_area = "Área de estudo (Cabo Ledo)" if modo_normal_v1 else info_area.get("rotulo", "Área de estudo")
 
     handles = []
     # Área de estudo: patch bege com borda vermelha
@@ -396,32 +416,59 @@ def gerar_mapa_cartografico(
             label="Limite do Hipercentro Legal\n(Lei Municipal …)",
         ))
 
-    handles.append(Line2D(
-        [0], [0], color="#0d2137", lw=1.8,
-        label="Linha do dispositivo (2 × AB/2 máx)",
-    ))
-    handles.append(Line2D(
-        [0], [0], color=_COR_SEV_PH, lw=1.8, linestyle="--",
-        label="Linha do dispositivo (fictícia)",
-    ))
-    handles.append(Line2D(
-        [0], [0], marker="o", color="w",
-        markerfacecolor=_COR_SEV_REAL, markeredgecolor="white",
-        ms=9, markeredgewidth=1.5,
-        label="SEV real — GPS medido / digitalizado",
-    ))
-    handles.append(Line2D(
-        [0], [0], marker="D", color="w",
-        markerfacecolor=_COR_SEV_PH, markeredgecolor="#78350f",
-        ms=8, markeredgewidth=1.5,
-        label="SEV real — Posição fictícia (a confirmar)",
-    ))
-    if tem_sim:
+    if modo_normal_v1:
+        if not muitas_sevs:
+            handles.append(Line2D(
+                [0], [0], color="#0d2137", lw=1.8,
+                label="Linha do dispositivo (2 × AB/2 máx)",
+            ))
         handles.append(Line2D(
-            [0], [0], marker="^", color="w",
-            markerfacecolor=_COR_SIM, markeredgecolor="#475569",
-            ms=7, label="SEV simulada (coord. fictícias)",
+            [0], [0], marker="o", color="w",
+            markerfacecolor=_COR_SEV_REAL, markeredgecolor="white",
+            ms=8.5, markeredgewidth=1.4,
+            label="SEV (conjunto de teste)",
         ))
+        if tem_carregada:
+            handles.append(Line2D(
+                [0], [0], marker="D", color="w",
+                markerfacecolor=_COR_SEV_REAL, markeredgecolor="#0d2137",
+                ms=7.5, markeredgewidth=1.4,
+                label="SEV carregada",
+            ))
+        if tem_sim:
+            handles.append(Line2D(
+                [0], [0], marker="^", color="w",
+                markerfacecolor=_COR_SIM, markeredgecolor="#475569",
+                ms=7, label="Malha de referência (simulador)",
+            ))
+    else:
+        handles.append(Line2D(
+            [0], [0], color="#0d2137", lw=1.8,
+            label="Linha do dispositivo (2 × AB/2 máx)",
+        ))
+        handles.append(Line2D(
+            [0], [0], color=_COR_SEV_PH, lw=1.8, linestyle="--",
+            label="Linha do dispositivo (fictícia)",
+        ))
+        handles.append(Line2D(
+            [0], [0], marker="o", color="w",
+            markerfacecolor=_COR_SEV_REAL, markeredgecolor="white",
+            ms=9, markeredgewidth=1.5,
+            label="SEV real — GPS medido / digitalizado",
+        ))
+        handles.append(Line2D(
+            [0], [0], marker="D", color="w",
+            markerfacecolor=_COR_SEV_PH, markeredgecolor="#78350f",
+            ms=8, markeredgewidth=1.5,
+            label="SEV real — Posição fictícia (a confirmar)",
+        ))
+        if tem_sim:
+            handles.append(Line2D(
+                [0], [0], marker="^", color="w",
+                markerfacecolor=_COR_SIM, markeredgecolor="#475569",
+                ms=7, label="SEV simulada (coord. fictícias)",
+            ))
+
     for cls_lbl, cor_v in [
         ("Potencial aquífero Alto",  _COR_POT["alto"]),
         ("Potencial aquífero Médio", _COR_POT["medio"]),
@@ -454,17 +501,22 @@ def gerar_mapa_cartografico(
         transform=ax_blk.transAxes, zorder=0,
     ))
 
-    avisos = []
-    if tem_placeholder or bool(info_area.get("eh_placeholder")):
-        avisos.append("⚠ POSIÇÕES FICTÍCIAS (PLACEHOLDER)")
-    if tem_sim:
-        avisos.append("⚠ INCLUI DADOS SIMULADOS")
-    if not avisos:
-        avisos.append("DADOS DE CAMPO REAIS (INV. PRELIM.)")
-
     n_dentro = 0
     if not df_r_gps.empty and "Dentro_da_Area_Estudo" in df_r_gps.columns:
         n_dentro = int((df_r_gps["Dentro_da_Area_Estudo"] == 1).sum())
+
+    if modo_normal_v1:
+        avisos = ["DADOS SINTÉTICOS (TESTE)"]
+        rot_qtd = f"SEVs MOSTRADAS: {len(df_r_gps)} ({n_dentro} na área)"
+    else:
+        avisos = []
+        if tem_placeholder or bool(info_area.get("eh_placeholder")):
+            avisos.append("⚠ POSIÇÕES FICTÍCIAS (PLACEHOLDER)")
+        if tem_sim:
+            avisos.append("⚠ INCLUI DADOS SIMULADOS")
+        if not avisos:
+            avisos.append("DADOS DE CAMPO REAIS (INV. PRELIM.)")
+        rot_qtd = f"SEVs REAIS: {len(df_r_gps)} ({n_dentro} na área)"
 
     # Linha divisória horizontal interna
     ax_blk.plot([0.04, 0.96], [0.72, 0.72], color="#0d2137", lw=0.8,
@@ -486,7 +538,7 @@ def gerar_mapa_cartografico(
         f"DATA: {datetime.now().strftime('%d/%m/%Y')}\n"
         f"ESCALA APROX.: 1 : {escala_aprox:,}\n"
         f"DATUM: WGS84 · UTM 33S (EPSG:32733)\n"
-        f"SEVs REAIS: {len(df_r_gps)} ({n_dentro} na área)\n"
+        f"{rot_qtd}\n"
         + "\n".join(avisos)
     )
     ax_blk.text(

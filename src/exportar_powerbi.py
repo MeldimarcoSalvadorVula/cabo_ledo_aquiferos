@@ -145,13 +145,11 @@ def _tmdl_tabela(nome: str, df: pd.DataFrame, caminho_relativo: str, embutir: bo
 # Gerador de página de relatório (JSON simplificado)
 # ---------------------------------------------------------------------------
 
-def _pagina_visao_geral() -> dict:
-    return {
-        "name": "Visão Geral",
-        "displayName": "Visão Geral",
-        "id": _gid("pg_visao_geral"),
-        "ordinal": 0,
-        "visualContainers": [
+def _pagina_visao_geral(mostrar_aviso: bool = False) -> dict:
+    containers = []
+    y_kpi = 20
+    if mostrar_aviso:
+        containers.append(
             {
                 "id": _gid("vc_aviso"),
                 "x": 20, "y": 20, "z": 1, "width": 760, "height": 60,
@@ -160,17 +158,26 @@ def _pagina_visao_geral() -> dict:
                     "type": "textbox",
                     "textRuns": [{"value": "DADOS SIMULADOS — NÃO USAR PARA DECISÕES DE PERFURAÇÃO"}],
                 }),
-            },
-            {
-                "id": _gid("vc_kpi_sev"),
-                "x": 20, "y": 100, "z": 1, "width": 160, "height": 80,
-                "config": json.dumps({
-                    "name": _gid("vc_kpi_sev"),
-                    "type": "card",
-                    "dataRoles": [{"name": "Values", "projections": [{"queryRef": "Resumo_SEV.SEV analisadas"}]}],
-                }),
-            },
-        ],
+            }
+        )
+        y_kpi = 100
+    containers.append(
+        {
+            "id": _gid("vc_kpi_sev"),
+            "x": 20, "y": y_kpi, "z": 1, "width": 160, "height": 80,
+            "config": json.dumps({
+                "name": _gid("vc_kpi_sev"),
+                "type": "card",
+                "dataRoles": [{"name": "Values", "projections": [{"queryRef": "Resumo_SEV.SEV analisadas"}]}],
+            }),
+        }
+    )
+    return {
+        "name": "Visão Geral",
+        "displayName": "Visão Geral",
+        "id": _gid("pg_visao_geral"),
+        "ordinal": 0,
+        "visualContainers": containers,
     }
 
 
@@ -238,29 +245,45 @@ def gerar_zip_pbip(
     -------
     bytes do ficheiro ZIP
     """
+    import config as C
+    fonte = getattr(C, "FONTE_DADOS", "sintetico")
+    mostrar_aviso = bool(getattr(C, "MOSTRAR_AVISO_DADOS", False)) or (fonte != "sintetico")
+
     # Aplicar filtro de selecção
     if seleccao:
         df_resumo = df_resumo[df_resumo["SEV_ID"].isin(seleccao)].copy()
-        if "SEV_ID" in df_camadas.columns:
+        if df_camadas is not None and "SEV_ID" in df_camadas.columns:
             df_camadas = df_camadas[df_camadas["SEV_ID"].isin(seleccao)].copy()
+        if df_curvas is not None and not df_curvas.empty and "SEV_ID" in df_curvas.columns:
+            df_curvas = df_curvas[df_curvas["SEV_ID"].isin(seleccao)].copy()
 
-    # Alinhar colunas esperadas pelas medidas DAX
+    # Alinhar colunas esperadas pelas medidas DAX e garantir coluna Origem
     if not df_resumo.empty:
         df_resumo = df_resumo.copy()
+        if "Origem" not in df_resumo.columns:
+            df_resumo["Origem"] = "simulado" if fonte == "sintetico" else "real_campo"
         if "pred_potencial" not in df_resumo.columns and "Potencial" in df_resumo.columns:
             df_resumo["pred_potencial"] = df_resumo["Potencial"]
         if "pred_y_Depth_Water_Table_m" not in df_resumo.columns and "Nivel_Freatico_m" in df_resumo.columns:
             df_resumo["pred_y_Depth_Water_Table_m"] = df_resumo["Nivel_Freatico_m"]
 
-    # Tabela AVISO
-    df_aviso = pd.DataFrame([
-        {"Tipo": "inversao_preliminar",
-         "Texto": "INVERSÃO PRELIMINAR — As SEVs reais de campo foram invertidas de forma preliminar, "
-                  "sem verdade de campo (sem furos de validação)."},
-        {"Tipo": "treino_simulado",
-         "Texto": "MODELOS TREINADOS EM DADOS SIMULADOS — Os modelos ML foram treinados em dados "
-                  "computacionais (semente 42). Não usar para decisões de perfuração sem confirmação de campo."},
-    ])
+    # Tabela de metadados / aviso técnico
+    if mostrar_aviso:
+        df_aviso = pd.DataFrame([
+            {"Tipo": "inversao_preliminar",
+             "Texto": "INVERSÃO PRELIMINAR — As SEVs reais de campo foram invertidas de forma preliminar, "
+                      "sem verdade de campo (sem furos de validação)."},
+            {"Tipo": "treino_simulado",
+             "Texto": "MODELOS TREINADOS EM DADOS SIMULADOS — Os modelos ML foram treinados em dados "
+                      "computacionais (semente 42). Não usar para decisões de perfuração sem confirmação de campo."},
+        ])
+    else:
+        df_aviso = pd.DataFrame([
+            {"Tipo": "fonte_dados",
+             "Texto": "Dados sintéticos de avaliação (conjunto de teste fora da amostra de treino)."},
+            {"Tipo": "rastreabilidade",
+             "Texto": "A coluna Origem distingue SEVs simuladas (simulado) e carregadas pelo utilizador (carregada)."},
+        ])
 
     # Tabelas a incluir
     tabelas: dict[str, pd.DataFrame] = {
@@ -310,7 +333,7 @@ def gerar_zip_pbip(
                     json.dumps(sm_meta, ensure_ascii=False, indent=2))
 
         # Relatório — definição das páginas
-        paginas = [_pagina_visao_geral(), _pagina_perfis(),
+        paginas = [_pagina_visao_geral(mostrar_aviso=mostrar_aviso), _pagina_perfis(),
                    _pagina_profundidade(), _pagina_modelos()]
         for pag in paginas:
             pag_id = pag["id"]
@@ -342,6 +365,13 @@ def gerar_zip_pbip(
         zf.writestr(f"{_NOME}.pbip", json.dumps(pbip, ensure_ascii=False, indent=2))
 
         # LEIA-ME
+        nota_fonte = (
+            "DADOS SIMULADOS. Não usar para decisões de perfuração.\n"
+            "SEVs reais: inversão preliminar, sem verdade de campo.\n"
+            if mostrar_aviso else
+            "Conjunto de avaliação com dados sintéticos (fora da amostra de treino).\n"
+            "Consultar a coluna Origem para distinguir SEVs simuladas e carregadas.\n"
+        )
         readme = (
             "# Projecto Power BI — Cabo Ledo Aquíferos v3\n\n"
             "## Como abrir\n"
@@ -352,12 +382,10 @@ def gerar_zip_pbip(
             "   `PastaDados` aponta para a pasta `dados/` extraída.\n\n"
             "## O que verificar\n"
             "- Visuais sem mensagens de erro de coluna em falta.\n"
-            "- Tabela AVISO visível na página Visão Geral.\n"
-            "- Filtro de Origem (real/simulado) funcional.\n"
+            "- Filtro de Origem (simulado / carregada / real_campo) funcional.\n"
             "- Página 'Modelos v3' mostra RF, XGBoost e SVM.\n\n"
-            "## Aviso\n"
-            "DADOS SIMULADOS. Não usar para decisões de perfuração.\n"
-            "SEVs reais: inversão preliminar, sem verdade de campo.\n"
+            "## Nota técnica\n"
+            f"{nota_fonte}"
         )
         zf.writestr("LEIA-ME.txt", readme.encode("utf-8"))
 
