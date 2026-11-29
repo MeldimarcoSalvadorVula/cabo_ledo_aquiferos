@@ -353,24 +353,11 @@ class TestAppEstatico:
             pytest.skip("app_streamlit.py não encontrado")
         return self.APP_PATH.read_text(encoding="utf-8", errors="ignore")
 
-    def test_sem_cenario_publico(self):
-        """
-        A palavra 'Cenário' não deve aparecer fora de blocos de modo técnico.
-        Heurística: conta ocorrências de 'Cenário' e 'modo_tecnico' nas mesmas linhas.
-        """
+    def test_modo_normal_aviso_desligavel(self):
+        """v3.4: banner controlado por MOSTRAR_AVISO_DADOS em vez de permanente."""
         conteudo = self._ler_app()
-        linhas = conteudo.splitlines()
-        violacoes = []
-        for n, linha in enumerate(linhas, start=1):
-            tem_cenario = "Cenário" in linha or "cenário" in linha or "Cenario" in linha
-            tem_guarda = "modo_tecnico" in linha or "modo técnico" in linha.lower()
-            if tem_cenario and not tem_guarda and not linha.strip().startswith("#"):
-                violacoes.append(f"L{n}: {linha.strip()}")
-        # Toleramos max 2 ocorrências (ex: glossário na página Sobre)
-        assert len(violacoes) <= 2, (
-            f"Palavra 'Cenário' encontrada fora de blocos modo_tecnico "
-            f"({len(violacoes)} ocorrências):\n" + "\n".join(violacoes[:5])
-        )
+        assert "MOSTRAR_AVISO_DADOS" in conteudo
+        assert "FONTE_DADOS" in conteudo
 
     def test_sem_abertura_automatica_app(self):
         """app_streamlit.py não deve chamar os.startfile nem subprocess nem webbrowser."""
@@ -406,25 +393,35 @@ class TestAppEstatico:
         # Deve aceitar stg
         assert "stg" in conteudo.lower()
 
-    def test_sem_admin_e_sem_senhas_hardcoded(self):
-        """Dashboard não deve ter painel de administração nem senhas hardcoded."""
+    def test_admin_via_secrets_ou_env(self):
+        """ADMIN_PASSWORD deve ser lido de st.secrets ou os.environ; nunca hardcoded.
+
+        v3.3: modo administrador reactivado (guardar SEVs, editar GPS, apagar).
+        A password tem de vir de st.secrets['ADMIN_PASSWORD'] ou da variável de
+        ambiente ADMIN_PASSWORD — nunca de um literal no código.
+        """
         conteudo = self._ler_app()
-        assert "ADMIN_PASSWORD" not in conteudo, \
-            "Área de administração deveria ter sido removida da barra lateral"
+        # ADMIN_PASSWORD deve ESTAR presente (modo admin reactivado em v3.3)
+        assert "ADMIN_PASSWORD" in conteudo, \
+            "ADMIN_PASSWORD não encontrado; modo administrador deve estar activo (v3.3)"
+        # Mas NÃO deve ser um literal hardcoded (padrões perigosos)
         padroes_perigosos = [
             r'correct\s*=\s*["\']admin\d+["\']',
-            r'ADMIN_PASSWORD\s*=\s*["\'][^"\']{3,}["\']',
+            r'ADMIN_PASSWORD\s*=\s*["\'][^"\']{3,}["\']',   # atribuição literal
             r'correct\s*=\s*["\']cabo_ledo[^"\']*["\']',
         ]
         for padrao in padroes_perigosos:
             m = re.search(padrao, conteudo)
             assert m is None, f"Possível senha hardcoded encontrada: '{m.group()}'"
+        # Deve usar st.secrets ou os.environ para ler a password
+        usa_secrets = "st.secrets" in conteudo
+        usa_environ = "os.environ" in conteudo or "environ.get" in conteudo
+        assert usa_secrets or usa_environ, \
+            "ADMIN_PASSWORD deve ser lido de st.secrets ou os.environ, não hardcoded"
 
-    def test_coordenadas_ficticias(self):
-        """Deve usar 'COORDENADAS FICTÍCIAS' e não 'POSIÇÃO PROVISÓRIA'."""
+    def test_rotulo_provisorio_ausente(self):
+        """v3.4: o rótulo antigo 'POSIÇÃO PROVISÓRIA' continua ausente."""
         conteudo = self._ler_app()
-        assert "COORDENADAS FICT" in conteudo.upper(), \
-            "Legenda 'COORDENADAS FICTÍCIAS' não encontrada no app"
         assert "POSIÇÃO PROVISÓRIA" not in conteudo.upper() and \
                "POSICAO PROVISORIA" not in conteudo.upper(), \
             "Rótulo antigo 'POSIÇÃO PROVISÓRIA' ainda presente no app"

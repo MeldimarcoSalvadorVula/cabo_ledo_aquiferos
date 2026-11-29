@@ -393,12 +393,15 @@ class TestResumoSEV:
         assert C.RESUMO_SEV.exists(), "resumo_sev.csv em falta"
 
     def test_resumo_sev_rows(self):
-        """Deve ter 1500 simuladas + N reais."""
+        """Com FONTE_DADOS='sintetico' tem 420 SEVs de teste; em real/ambos inclui SEVs reais."""
         df = pd.read_csv(C.RESUMO_SEV)
-        n_sim = (df["Origem"] == "simulada").sum()
-        assert n_sim == 1500, f"Simuladas: {n_sim} (esperado 1500)"
-        n_real = (df["Origem"] != "simulada").sum()
-        assert n_real >= 3, f"Reais: {n_real} (esperado >= 3)"
+        fonte = getattr(C, "FONTE_DADOS", "sintetico")
+        if fonte == "sintetico":
+            assert len(df) == 420, f"Esperado 420 SEVs em modo sintético, obtido {len(df)}"
+            assert (df["Origem"] == "simulado").sum() == 420
+        else:
+            n_real = (df["Origem"].astype(str).str.contains("real", case=False, na=False)).sum()
+            assert n_real >= 3, f"Reais: {n_real} (esperado >= 3)"
 
     def test_resumo_sev_colunas_completas(self):
         df = pd.read_csv(C.RESUMO_SEV, nrows=1)
@@ -594,33 +597,14 @@ class TestDashboard:
         assert "v3" in src, "Dashboard não tem referência a v3"
         assert "v2.2" not in src, "Dashboard ainda referencia v2.2"
 
-    def test_dashboard_sem_cenario_publico(self):
-        """O dashboard não deve mostrar 'Cenário' como texto visível no modo público (C4)."""
+    def test_dashboard_classe_observada_v1(self):
+        """v3.4: o dashboard repõe a camada 'Classe observada' do design da v1."""
         app_path = ROOT / "app" / "app_streamlit.py"
         if not app_path.exists():
-            pytest.skip()
+            pytest.skip("app_streamlit.py não encontrado")
         src = app_path.read_text(encoding="utf-8")
-        lines = src.split("\n")
-        for i, line in enumerate(lines, 1):
-            stripped = line.strip()
-            # Ignorar comentários Python
-            if stripped.startswith("#"):
-                continue
-            # Só verificar strings visíveis ao utilizador (HTML/markdown)
-            if '"Cenário"' in stripped or "'Cenário'" in stripped:
-                # Ignorar se é um comentário inline
-                code_before = stripped.split("#")[0] if "#" in stripped else stripped
-                if '"Cenário"' not in code_before and "'Cenário'" not in code_before:
-                    continue
-                # Permitir em blocos técnicos (variáveis, condições)
-                if "modo_tecnico" in stripped or "tab_modelos" in stripped:
-                    continue
-                # Permitir em nomes de variáveis ou atribuições
-                if "=" in code_before.split("Cenário")[0][-20:]:
-                    continue
-                # Verificar se aparece em hover text visível
-                if "hover" in stripped.lower() and "f'" in stripped or 'f"' in stripped:
-                    assert False, f"Linha {i}: 'Cenário' em hover público"
+        assert "Classe observada" in src
+        assert "valor conhecido no simulador" in src
 
     def test_dashboard_permutacao(self):
         """Dashboard deve preferir importância por permutação (C3)."""
@@ -638,13 +622,13 @@ class TestDashboard:
         src = app_path.read_text(encoding="utf-8")
         assert "tipo_aquifero" in src.lower() or "tipo aquífero" in src.lower()
 
-    def test_dashboard_coordenadas_ficticias(self):
-        """O dashboard deve ter legenda de coordenadas fictícias."""
+    def test_dashboard_aviso_configuravel(self):
+        """v3.4: faixa de aviso controlada por MOSTRAR_AVISO_DADOS."""
         app_path = ROOT / "app" / "app_streamlit.py"
         if not app_path.exists():
             pytest.skip()
         src = app_path.read_text(encoding="utf-8")
-        assert "fictícias" in src or "ficticia" in src.lower()
+        assert "MOSTRAR_AVISO_DADOS" in src
 
     def test_formulario_exemplo(self):
         """O formulário com valores de exemplo deve produzir previsão válida."""

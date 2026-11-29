@@ -227,7 +227,7 @@ def _montar_resumo_reais(area_info: dict) -> pd.DataFrame:
     return pd.DataFrame(rows_r)
 
 
-def gerar_resumo_sev(fonte_dados: str | None = None):
+def gerar_resumo_sev(fonte_dados: str | None = None, output_path: Path | None = None):
     """Gera o ficheiro resultados/resumo_sev.csv conforme FONTE_DADOS."""
     logger.info("═══ GERAR RESUMO SEV (N5) ═══")
     fonte = (fonte_dados or getattr(C, "FONTE_DADOS", "sintetico")).strip().lower()
@@ -240,19 +240,16 @@ def gerar_resumo_sev(fonte_dados: str | None = None):
         partes.append(df_demo)
 
     if fonte in ("real", "ambos"):
-        if fonte == "real":
-            # Modo legado real-only mantem compatibilidade se activado em config.py
-            df_demo_legacy = _montar_resumo_demo(area_info)
-            partes.append(df_demo_legacy)
         df_real = _montar_resumo_reais(area_info)
         logger.info("  Reais (data/real/): %d SEVs", len(df_real))
         if not df_real.empty:
             partes.append(df_real)
 
     df_all = pd.concat(partes, ignore_index=True) if partes else pd.DataFrame()
-    C.DIR_RESULTADOS.mkdir(parents=True, exist_ok=True)
-    df_all.to_csv(C.RESUMO_SEV, index=False)
-    logger.info("  Gravado: %s (%d linhas × %d cols | fonte=%s)", C.RESUMO_SEV, *df_all.shape, fonte)
+    out = Path(output_path) if output_path is not None else C.RESUMO_SEV
+    out.parent.mkdir(parents=True, exist_ok=True)
+    df_all.to_csv(out, index=False)
+    logger.info("  Gravado: %s (%d linhas × %d cols | fonte=%s)", out, *df_all.shape, fonte)
     logger.info("═══ RESUMO SEV CONCLUÍDO ═══")
     return df_all
 

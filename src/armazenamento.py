@@ -163,6 +163,7 @@ class ArmazenamentoDisco:
         conteudo_bytes: bytes,
         estado: str = "inversao_preliminar",
         confirmar_fora_area: bool = False,
+        origem: Optional[str] = None,
     ) -> dict:
         """Grava uma nova SEV real (completa ou parcial) de forma atómica."""
         sev_id = self._sanear_nome(sev_id)
@@ -237,11 +238,14 @@ class ArmazenamentoDisco:
                 return {"ok": False, "sev_id": sev_id,
                         "erro": f"SEV '{sev_id}' já existe na base de dados."}
 
+            origem_reg = str(origem if origem is not None else metadados.get("origem", "carregada"))
+
             # Curvas
             cur_existente = self._ler_csv(self._curvas)
             cur_copy = curvas_df.copy()
             if not cur_copy.empty:
                 cur_copy["SEV_ID"] = sev_id
+                cur_copy["Origem"] = origem_reg
             df_cur = pd.concat([cur_existente, cur_copy], ignore_index=True)
             self._escrever_atomico(self._curvas, self._df_para_bytes(df_cur))
 
@@ -282,7 +286,6 @@ class ArmazenamentoDisco:
 
             # Registo
             reg_existente = self._ler_csv(self._registo)
-            origem_reg = str(metadados.get("origem", "carregada"))
             meta_clean = {k: v for k, v in metadados.items() if k != "origem"}
             linha_reg = pd.DataFrame([{
                 "SEV_ID": sev_id,

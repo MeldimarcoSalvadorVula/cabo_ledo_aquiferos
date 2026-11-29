@@ -277,7 +277,7 @@ def carregar_dados(fonte: str | None = None):
                 inv5_c["RMS_ajuste_pct"] = inv5_c["SEV_ID"].map(rms_m).fillna(0.0)
             inv5_partes.append(inv5_c)
 
-        inv5_up = _csv(_store.dir_base, _store.inv5_path.name)
+        inv5_up = _store._ler_csv(_store._inversao)
         if not inv5_up.empty:
             inv5_partes.append(inv5_up)
         inv5_reais = pd.concat(inv5_partes, ignore_index=True) if inv5_partes else pd.DataFrame()
@@ -304,7 +304,7 @@ def carregar_dados(fonte: str | None = None):
                 if "QC" not in dfc.columns:
                     dfc["QC"] = "ok"
                 cur_partes.append(dfc)
-        cur_up = _csv(_store.dir_base, _store.curvas_path.name)
+        cur_up = _store._ler_csv(_store._curvas)
         if not cur_up.empty:
             if "QC" not in cur_up.columns:
                 cur_up["QC"] = "ok"
