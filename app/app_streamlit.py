@@ -939,7 +939,7 @@ def _gerar_mapa_html(
         "sev": sev_list,
         "aneis_area": aneis_area_latlon,
         "aneis_legal": aneis_legal_latlon,
-        "area_rotulo": "Área de estudo — Cabo Ledo" if modo_normal_v1 else info_a.get("rotulo", "Área de estudo"),
+        "area_rotulo": "Limites geográficos de Cabo Ledo" if modo_normal_v1 else info_a.get("rotulo", "Limites geográficos de Cabo Ledo"),
         "area_ph": False if modo_normal_v1 else bool(info_a.get("eh_placeholder")),
         "modo_normal": modo_normal_v1,
         "mostrar_aviso": mostrar_aviso,
@@ -951,75 +951,103 @@ def _gerar_mapa_html(
     }, ensure_ascii=False)
 
     hdr_title = (
-        "Cabo Ledo &mdash; Mapa de Potencial Aquífero"
+        "Cabo Ledo &mdash; Limites Geográficos e Potencial Aquífero"
         if modo_normal_v1
-        else "Cabo Ledo &mdash; SEVs reais de campo &amp; delimitação da área de estudo"
+        else "Cabo Ledo &mdash; SEVs reais e limites geográficos da área de estudo"
     )
 
     html = (
         r"""<!doctype html><html lang="pt"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-*{box-sizing:border-box}html,body,#map{height:100%;margin:0;padding:0}
-body{font-family:'Inter',-apple-system,sans-serif;-webkit-font-smoothing:antialiased}
-#hdr{position:absolute;z-index:1000;top:0;left:0;right:0;background:rgba(13,33,55,0.92);backdrop-filter:blur(8px);
-  color:#f1f5f9;padding:10px 20px;display:flex;align-items:center;justify-content:space-between;
-  border-bottom:2px solid rgba(192,57,43,0.7);font-size:13px}
-#hdr .title{font-weight:600;font-size:13.5px;letter-spacing:-0.01em}
-#hdr .badge{background:rgba(96,165,250,0.18);color:#93c5fd;padding:3px 10px;border-radius:4px;
-  font-size:11px;font-weight:600;letter-spacing:0.03em}
-#filter-bar{position:absolute;z-index:999;top:48px;left:50%;transform:translateX(-50%);
-  display:flex;gap:6px;background:rgba(13,33,55,0.88);padding:7px 14px;border-radius:6px;
-  border:1px solid rgba(255,255,255,0.15);backdrop-filter:blur(6px);white-space:nowrap}
-#filter-bar span{color:#94a3b8;font-size:11px;line-height:2.2;margin-right:4px;font-family:'Inter',sans-serif}
-.fbtn{background:transparent;border:1.5px solid rgba(255,255,255,0.3);color:#cbd5e1;
-  padding:4px 13px;border-radius:4px;font-size:11.5px;font-weight:600;cursor:pointer;
-  font-family:'Inter',sans-serif;letter-spacing:0.02em;transition:all 0.15s;line-height:1.5}
-.fbtn:hover{background:rgba(255,255,255,0.1)}
-.fbtn.a-all{border-color:#60a5fa;color:#60a5fa;background:rgba(96,165,250,0.12)}
-.fbtn.a-alto{border-color:#1a8a5c;color:#1a8a5c;background:rgba(26,138,92,0.15)}
-.fbtn.a-medio{border-color:#d4a017;color:#d4a017;background:rgba(212,160,23,0.15)}
-.fbtn.a-baixo{border-color:#c0392b;color:#c0392b;background:rgba(192,57,43,0.15)}
-#fict-banner{position:absolute;z-index:998;bottom:22px;left:50%;transform:translateX(-50%);
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;padding:0;overflow:hidden;font-family:'Inter',-apple-system,sans-serif;-webkit-font-smoothing:antialiased;background:#0d2137}
+#map-app{display:flex;flex-direction:column;height:100%;width:100%;background:#f8fafc;border-radius:8px;overflow:hidden;border:1px solid #cbd5e1}
+#map-app:fullscreen,#map-app:-webkit-full-screen{border-radius:0;border:none;width:100vw;height:100vh}
+#map-topbar{flex-shrink:0;background:#0d2137;color:#f1f5f9;padding:8px 14px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;border-bottom:2px solid #c0392b;z-index:1100}
+.tb-left{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.tb-left .title{font-weight:600;font-size:13px;letter-spacing:-0.01em;color:#fff}
+.tb-left .badge{background:rgba(96,165,250,0.18);color:#93c5fd;padding:3px 9px;border-radius:4px;font-size:11px;font-weight:600;white-space:nowrap}
+.tb-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tb-group{display:flex;align-items:center;gap:4px;background:rgba(255,255,255,0.06);padding:3px 6px;border-radius:6px;border:1px solid rgba(255,255,255,0.12)}
+.tb-lbl{color:#94a3b8;font-size:10.5px;font-weight:600;margin-right:2px;white-space:nowrap}
+.fbtn,.vbtn{background:transparent;border:1px solid rgba(255,255,255,0.22);color:#cbd5e1;padding:3px 9px;border-radius:4px;font-size:11px;font-weight:600;cursor:pointer;font-family:'Inter',sans-serif;transition:all 0.15s;line-height:1.45;white-space:nowrap}
+.fbtn:hover,.vbtn:hover{background:rgba(255,255,255,0.12);color:#fff}
+.fbtn.a-all{border-color:#60a5fa;color:#93c5fd;background:rgba(96,165,250,0.16)}
+.fbtn.a-alto{border-color:#1a8a5c;color:#4ade80;background:rgba(26,138,92,0.22)}
+.fbtn.a-medio{border-color:#d4a017;color:#facc15;background:rgba(212,160,23,0.20)}
+.fbtn.a-baixo{border-color:#c0392b;color:#f87171;background:rgba(192,57,43,0.22)}
+.vbtn.active{border-color:#93c5fd;color:#fff;background:rgba(59,130,246,0.28)}
+#btn-fs{background:#1a6fb4;border:1px solid #60a5fa;color:#fff;padding:4px 11px;border-radius:5px;font-size:11.5px;font-weight:600;cursor:pointer;font-family:'Inter',sans-serif;display:flex;align-items:center;gap:5px;white-space:nowrap;transition:background 0.15s}
+#btn-fs:hover{background:#155a93}
+#map-stage{flex:1;position:relative;min-height:320px;width:100%}
+#map{height:100%;width:100%}
+#fict-banner{position:absolute;z-index:998;bottom:14px;left:50%;transform:translateX(-50%);
   background:rgba(120,53,15,0.92);color:#fef3c7;border:1px solid rgba(245,158,11,0.7);
-  padding:7px 15px;border-radius:6px;font-size:11.5px;font-weight:600;text-align:center;
+  padding:6px 14px;border-radius:6px;font-size:11px;font-weight:600;text-align:center;
   box-shadow:0 4px 12px rgba(0,0,0,0.3);display:none}
+#fs-hint{position:absolute;z-index:1001;top:12px;left:50%;transform:translateX(-50%);
+  background:rgba(15,23,42,0.92);color:#e2e8f0;padding:7px 14px;border-radius:6px;font-size:11.5px;
+  border:1px solid #3b82f6;box-shadow:0 4px 12px rgba(0,0,0,0.25);display:none;max-width:90%;text-align:center}
 .loc-tag{background:rgba(13,33,55,0.9);color:#f8fafc;border:1px solid rgba(255,255,255,0.25);
   border-radius:5px;padding:3px 8px;font-size:11px;font-weight:600;
-  box-shadow:0 2px 8px rgba(0,0,0,0.3);letter-spacing:0.01em}
+  box-shadow:0 2px 8px rgba(0,0,0,0.25);letter-spacing:0.01em}
 .loc-tag::before{display:none}
+.cabo-ledo-tag{background:rgba(255,255,255,0.92);color:#7f1d1d;border:1.5px solid #c0392b;
+  border-radius:5px;padding:3px 9px;font-size:11px;font-weight:700;
+  box-shadow:0 2px 6px rgba(0,0,0,0.18);text-align:center}
+.cabo-ledo-tag::before{display:none}
 .ph-marker{width:16px;height:16px;transform:rotate(45deg);border:2.5px dashed #fef3c7;
   box-shadow:0 1px 4px rgba(0,0,0,0.45);border-radius:2px}
-.legend{background:rgba(255,255,255,0.96);backdrop-filter:blur(4px);padding:11px 14px;
-  border-radius:6px;font-size:11.5px;line-height:1.75;box-shadow:0 1px 4px rgba(0,0,0,0.15);
-  border:1px solid #e2e8f0;color:#334155;max-width:255px}
-.legend b{font-size:12px;color:#0f172a;display:block;margin-bottom:4px}
-.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px;vertical-align:middle}
-.legend .note{font-size:10.5px;color:#64748b;line-height:1.4;margin-top:6px;
-  border-top:1px solid #f1f5f9;padding-top:5px}
-.leaflet-popup-content-wrapper{border-radius:6px;box-shadow:0 2px 8px rgba(0,0,0,0.15);font-family:'Inter',sans-serif}
-.leaflet-popup-content{margin:10px 14px;font-size:12.5px;line-height:1.6;color:#1e293b}
+.leaflet-control-layers{border-radius:6px !important;border:1px solid #cbd5e1 !important;box-shadow:0 2px 8px rgba(0,0,0,0.12) !important;font-family:'Inter',sans-serif;font-size:11.5px}
+.leaflet-control-layers-expanded{padding:8px 11px !important;max-width:255px}
+.legend{background:rgba(255,255,255,0.96);backdrop-filter:blur(4px);padding:9px 12px;
+  border-radius:6px;font-size:11px;line-height:1.65;box-shadow:0 2px 8px rgba(0,0,0,0.14);
+  border:1px solid #cbd5e1;color:#334155;max-width:250px}
+.legend-hdr{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
+.legend-hdr b{font-size:11.5px;color:#0f172a}
+.lg-btn{background:#f1f5f9;border:1px solid #cbd5e1;color:#334155;border-radius:4px;width:20px;height:20px;line-height:16px;text-align:center;cursor:pointer;font-weight:700;font-size:12px;padding:0}
+.lg-btn:hover{background:#e2e8f0}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.legend .note{font-size:10px;color:#64748b;line-height:1.35;margin-top:5px;border-top:1px solid #f1f5f9;padding-top:4px}
+.leaflet-popup-content-wrapper{border-radius:6px;box-shadow:0 2px 10px rgba(0,0,0,0.18);font-family:'Inter',sans-serif}
+.leaflet-popup-content{margin:10px 14px;font-size:12.5px;line-height:1.55;color:#1e293b}
 .leaflet-popup-content .sev-id{font-weight:700;font-size:13px;color:#0d2137}
 .leaflet-popup-content .sev-local{color:#64748b;font-size:11.5px;margin-bottom:4px}
 .leaflet-popup-content .sev-row{display:flex;justify-content:space-between;gap:14px;margin:3px 0}
 .leaflet-popup-content .sev-label{color:#64748b;font-size:11.5px}
 .leaflet-popup-content .sev-val{font-weight:600}
 </style></head><body>
-<div id="hdr">
-  <span class="title">__HDR_TITLE__</span>
-  <span class="badge" id="hdr-badge">SEVs</span>
+<div id="map-app">
+  <div id="map-topbar">
+    <div class="tb-left">
+      <span class="title">__HDR_TITLE__</span>
+      <span class="badge" id="hdr-badge">SEVs</span>
+    </div>
+    <div class="tb-controls">
+      <div class="tb-group" id="filter-bar">
+        <span class="tb-lbl">Potencial:</span>
+        <button class="fbtn a-all" id="fa" onclick="filtrar('all')">Todas</button>
+        <button class="fbtn"       id="fA" onclick="filtrar('alto')">✔ Alto</button>
+        <button class="fbtn"       id="fM" onclick="filtrar('medio')">! Médio</button>
+        <button class="fbtn"       id="fB" onclick="filtrar('baixo')">✖ Baixo</button>
+      </div>
+      <div class="tb-group">
+        <span class="tb-lbl">Vista:</span>
+        <button class="vbtn active" id="v-area" onclick="enquadrarArea()" title="Mostra os limites geográficos completos de Cabo Ledo">🗺 Cabo Ledo</button>
+        <button class="vbtn"        id="v-sev"  onclick="focarSondagens()" title="Aproxima o mapa ao sector das sondagens seleccionadas">📍 Sondagens</button>
+      </div>
+      <button id="btn-fs" onclick="toggleFullscreen()" title="Expandir mapa para ecrã inteiro mantendo filtros, camadas e legenda">⛶ Ecrã inteiro</button>
+    </div>
+  </div>
+  <div id="map-stage">
+    <div id="fict-banner"></div>
+    <div id="fs-hint">Para ecrã total completo no navegador, ative também o interruptor <b>Expandir mapa (tela cheia)</b> imediatamente acima do mapa.</div>
+    <div id="map"></div>
+  </div>
 </div>
-<div id="filter-bar">
-  <span>Filtrar:</span>
-  <button class="fbtn a-all" id="fa" onclick="filtrar('all')">Todas</button>
-  <button class="fbtn"       id="fA" onclick="filtrar('alto')">✔ Alto</button>
-  <button class="fbtn"       id="fM" onclick="filtrar('medio')">! Médio</button>
-  <button class="fbtn"       id="fB" onclick="filtrar('baixo')">✖ Baixo</button>
-</div>
-<div id="fict-banner"></div>
-<div id="map"></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 const D=__DATA__;
@@ -1029,19 +1057,31 @@ const ICO={baixo:'✖',medio:'!',alto:'✔'};
 const SAT=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Imagem (c) Esri'});
 const OSM=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'(c) OpenStreetMap contributors'});
 const map=L.map('map',{layers:[OSM],zoomControl:false});
-L.control.zoom({position:'topright'}).addTo(map);
+L.control.zoom({position:'topleft'}).addTo(map);
 
+const mascaraGroup=L.layerGroup().addTo(map);
 const zonaGroup=L.layerGroup().addTo(map);
 const polyBounds=L.latLngBounds([]);
-D.aneis_area.forEach(ring=>{
-  const p=L.polygon(ring,{color:'#c0392b',weight:2.8,opacity:0.95,fillColor:'#c0392b',fillOpacity:0.12}).addTo(zonaGroup);
+
+if(D.aneis_area && D.aneis_area.length){
+  // Máscara inversa para destacar Cabo Ledo em relação às regiões envolventes
+  const worldRing=[[-85,-180],[85,-180],[85,180],[-85,180],[-85,-180]];
+  const maskRings=[worldRing].concat(D.aneis_area);
+  L.polygon(maskRings,{color:'none',fillColor:'#0f172a',fillOpacity:0.28,interactive:false}).addTo(mascaraGroup);
+}
+
+D.aneis_area.forEach((ring, idx)=>{
+  const p=L.polygon(ring,{color:'#c0392b',weight:2.8,opacity:0.95,fillColor:'#fef08a',fillOpacity:0.10}).addTo(zonaGroup);
   p.bindTooltip(D.area_rotulo,{permanent:false,direction:'top',className:'loc-tag'});
   polyBounds.extend(p.getBounds());
-});
-D.aneis_legal.forEach(ring=>{
-  const p=L.polygon(ring,{color:'#7f1d1d',weight:2.0,opacity:0.9,fill:false,dashArray:'7 5'}).addTo(zonaGroup);
-  p.bindTooltip('Limite legal (tracejado)',{permanent:false,direction:'top',className:'loc-tag'});
-  polyBounds.extend(p.getBounds());
+  if(idx===0){
+    const c=p.getBounds().getCenter();
+    const lbl=L.marker([c.lat + 0.08, c.lng + 0.06],{
+      icon:L.divIcon({className:'',html:'<div class="cabo-ledo-tag">CABO LEDO<br><span style="font-weight:500;font-size:9.5px;color:#475569">Área de estudo</span></div>',iconSize:[115,34],iconAnchor:[57,17]}),
+      interactive:false
+    });
+    lbl.addTo(zonaGroup);
+  }
 });
 
 const markersPrev=[];
@@ -1066,7 +1106,7 @@ const buildPopup=(s)=>{
     ?'<div class="sev-row" title="valor conhecido no simulador"><span class="sev-label">Classe observada (simulador)</span>'+
       '<span class="sev-val" style="color:'+(COL[s.obs]||'#64748b')+'">'+(ICO[s.obs]||'•')+' '+(NM[s.obs]||s.obs)+(s.obs===s.prev?' ✔':' ✖')+'</span></div>'
     :'';
-  const areaTxt=s.dentro===1?'✔ Dentro da área de estudo':'⚠ Fora da área de estudo';
+  const areaTxt=s.dentro===1?'✔ Dentro de Cabo Ledo':'⚠ Fora dos limites de Cabo Ledo';
   const azTxt=s.az!==null?(s.az.toFixed(0)+'° (AB/2 máx '+(s.ab2||'—')+' m)'):'—';
   return '<div class="sev-id">'+s.id+' '+origTag+'</div>'+
     '<div class="sev-local">'+s.orig+'</div>'+
@@ -1074,7 +1114,7 @@ const buildPopup=(s)=>{
       '<div class="sev-row"><span class="sev-label">Potencial previsto</span>'+
         '<span class="sev-val" style="color:'+pc+'">'+ico+' '+pot+' ('+(s.conf*100).toFixed(0)+'%)</span></div>'+
       obsRow+
-      '<div class="sev-row"><span class="sev-label">Área de estudo</span><span class="sev-val">'+areaTxt+'</span></div>'+
+      '<div class="sev-row"><span class="sev-label">Área geográfica</span><span class="sev-val">'+areaTxt+'</span></div>'+
       '<div class="sev-row"><span class="sev-label">Azimute / linha</span><span class="sev-val">'+azTxt+'</span></div>'+
       '<div class="sev-row"><span class="sev-label">Nível freático</span><span class="sev-val">'+s.nf+'</span></div>'+
       '<div class="sev-row"><span class="sev-label">Aquífero</span><span class="sev-val">'+s.aquif+'</span></div>'+
@@ -1118,6 +1158,32 @@ D.sev.forEach(s=>{
   }
 });
 
+const sevBounds=D.sev.length?L.latLngBounds(D.sev.map(s=>[s.lat,s.lon])):null;
+const selItem=D.sev.find(s=>s.sel);
+
+function setVistaBtn(activeId){
+  document.getElementById('v-area').className='vbtn'+(activeId==='v-area'?' active':'');
+  document.getElementById('v-sev').className='vbtn'+(activeId==='v-sev'?' active':'');
+}
+function enquadrarArea(){
+  setVistaBtn('v-area');
+  if(polyBounds.isValid()){
+    map.fitBounds(polyBounds.pad(0.08));
+  }else if(sevBounds){
+    map.fitBounds(sevBounds.pad(0.25));
+  }
+}
+function focarSondagens(){
+  setVistaBtn('v-sev');
+  if(selItem){
+    map.setView([selItem.lat, selItem.lon], 14);
+  }else if(sevBounds && sevBounds.isValid()){
+    map.fitBounds(sevBounds.pad(0.28));
+  }else if(polyBounds.isValid()){
+    map.fitBounds(polyBounds.pad(0.08));
+  }
+}
+
 const BTNS={all:'fa',alto:'fA',medio:'fM',baixo:'fB'};
 const CLS={all:'a-all',alto:'a-alto',medio:'a-medio',baixo:'a-baixo'};
 function filtrar(cls){
@@ -1125,9 +1191,10 @@ function filtrar(cls){
     const b=document.getElementById(id);
     if(b) b.className='fbtn'+(k===cls?' '+CLS[k]:'');
   });
+  let vis=0;
   mg.clearLayers();
   markersPrev.forEach(g=>{
-    if(cls==='all'||g._d.prev===cls) mg.addLayer(g);
+    if(cls==='all'||g._d.prev===cls){ mg.addLayer(g); vis++; }
   });
   if(D.tem_obs){
     mgObs.clearLayers();
@@ -1136,49 +1203,109 @@ function filtrar(cls){
       if(cls==='all'||v===cls) mgObs.addLayer(g);
     });
   }
+  const bEl=document.getElementById('hdr-badge');
+  if(bEl){
+    bEl.innerText=(cls==='all'? D.n_dentro+' na área · '+D.n_gps+'/'+D.n_total+' c/ GPS' : vis+' visíveis (filtro '+cls+')');
+  }
 }
 
-document.getElementById('hdr-badge').innerText = D.n_dentro + ' SEVs dentro da área de estudo · ' + D.n_gps + '/' + D.n_total + ' c/ posição';
+document.getElementById('hdr-badge').innerText = D.n_dentro + ' na área · ' + D.n_gps + '/' + D.n_total + ' c/ GPS';
 if((!D.modo_normal || D.mostrar_aviso) && (D.area_ph || D.n_ph>0)){
   const bn=document.getElementById('fict-banner');
   bn.style.display='block';
   bn.innerText='COORDENADAS FICTÍCIAS (PLACEHOLDER) · ' + D.area_rotulo + ' · substituir pelos valores reais de GPS.';
 }
-if(polyBounds.isValid()){
-  const bAll=L.latLngBounds(polyBounds.getSouthWest(), polyBounds.getNorthEast());
-  D.sev.forEach(s=>bAll.extend([s.lat, s.lon]));
-  map.fitBounds(bAll.pad(0.18));
-}else if(D.sev.length){
-  const bS=L.latLngBounds(D.sev.map(s=>[s.lat,s.lon]));
-  map.fitBounds(bS.pad(0.35));
+
+if(selItem){
+  focarSondagens();
+}else if(polyBounds.isValid()){
+  enquadrarArea();
+}else if(sevBounds){
+  focarSondagens();
 }else{
-  map.setView([-9.655, 13.233], 13);
+  map.setView([-9.655, 13.233], 11);
 }
 
-const ovLayers={'Classe prevista': mg};
+const ovLayers={'Sondagens — Classe prevista': mg};
 if(D.tem_obs){
   ovLayers['Classe observada <span title="valor conhecido no simulador">(simulador)</span>']=mgObs;
 }
-ovLayers['Zona de estudo']=zonaGroup;
-L.control.layers({'Mapa de ruas (OSM)':OSM,'Satélite (Esri)':SAT},ovLayers,{collapsed:false,position:'topright'}).addTo(map);
+ovLayers['Limites geográficos de Cabo Ledo']=zonaGroup;
+ovLayers['Destacar Cabo Ledo (envolvente)']=mascaraGroup;
+L.control.layers({'Mapa de ruas (OSM)':OSM,'Satélite (Esri)':SAT},ovLayers,{collapsed:true,position:'topright'}).addTo(map);
 L.control.scale({imperial:false,position:'bottomleft'}).addTo(map);
+
 const lg=L.control({position:'bottomright'});
 lg.onAdd=()=>{
   const d=L.DomUtil.create('div','legend');
-  const tituloLeg=D.modo_normal?'Potencial aquífero':'Potencial aquífero (SEVs reais)';
+  L.DomEvent.disableClickPropagation(d);
+  const tituloLeg=D.modo_normal?'Legenda — Cabo Ledo':'Legenda — SEVs reais';
   const extraPh=(!D.modo_normal || D.mostrar_aviso)
     ? '<span style="display:inline-block;width:10px;height:10px;background:#d4a017;transform:rotate(45deg);border:1.5px dashed #78350f;margin-right:6px"></span>Posição fictícia / a confirmar<br>'
     : '';
-  d.innerHTML='<b>'+tituloLeg+'</b>'+
-    ['alto','medio','baixo'].map(k=>'<div><i style="background:'+COL[k]+'"></i>'+ICO[k]+' '+NM[k]+'</div>').join('')+
-    '<div style="margin-top:5px;border-top:1px solid #e2e8f0;padding-top:4px;font-size:10.5px">' +
-      extraPh +
-      '<span style="color:#c0392b;font-weight:700">━━</span> '+D.area_rotulo+
-    '</div>'+
-    '<div class="note">' + D.n_dentro + ' de ' + D.n_gps + ' SEVs dentro da área de estudo</div>';
+  d.innerHTML='<div class="legend-hdr"><b>'+tituloLeg+'</b><button type="button" class="lg-btn" id="lg-btn" title="Minimizar/expandir legenda">−</button></div>'+
+    '<div id="lg-body">'+
+      ['alto','medio','baixo'].map(k=>'<div><i style="background:'+COL[k]+'"></i>'+ICO[k]+' Potencial '+NM[k]+'</div>').join('')+
+      '<div style="margin-top:5px;border-top:1px solid #e2e8f0;padding-top:4px;font-size:10.5px">' +
+        extraPh +
+        '<span style="color:#c0392b;font-weight:700">━━</span> '+D.area_rotulo+'<br>'+
+        '<span style="display:inline-block;width:10px;height:10px;background:rgba(15,23,42,0.28);border:1px solid #64748b;margin-right:6px;vertical-align:middle"></span>Regiões envolventes (fora da área)'+
+      '</div>'+
+      '<div class="note">' + D.n_dentro + ' de ' + D.n_gps + ' SEVs dentro de Cabo Ledo</div>'+
+    '</div>';
+  setTimeout(()=>{
+    const b=document.getElementById('lg-btn'), body=document.getElementById('lg-body');
+    if(b && body){
+      b.onclick=()=>{
+        const hidden=body.style.display==='none';
+        body.style.display=hidden?'block':'none';
+        b.innerText=hidden?'−':'+';
+      };
+    }
+  }, 50);
   return d;
 };
 lg.addTo(map);
+
+function syncFsUi(){
+  const btn=document.getElementById('btn-fs');
+  const fsEl=document.fullscreenElement||document.webkitFullscreenElement||document.mozFullScreenElement;
+  if(btn){
+    btn.innerText=fsEl?'✕ Sair do ecrã inteiro':'⛶ Ecrã inteiro';
+  }
+  setTimeout(()=>{ map.invalidateSize(); }, 120);
+}
+document.addEventListener('fullscreenchange', syncFsUi);
+document.addEventListener('webkitfullscreenchange', syncFsUi);
+
+function showFsHint(){
+  const h=document.getElementById('fs-hint');
+  if(h){ h.style.display='block'; setTimeout(()=>{ h.style.display='none'; }, 4500); }
+}
+function toggleFullscreen(){
+  const el=document.getElementById('map-app');
+  const fsEl=document.fullscreenElement||document.webkitFullscreenElement||document.mozFullScreenElement;
+  if(fsEl){
+    const ex=document.exitFullscreen||document.webkitExitFullscreen||document.mozCancelFullScreen;
+    if(ex) ex.call(document);
+    return;
+  }
+  try{
+    if(window.frameElement){
+      window.frameElement.setAttribute('allowfullscreen','true');
+      window.frameElement.setAttribute('allow','fullscreen');
+    }
+  }catch(e){}
+  const req=el.requestFullscreen||el.webkitRequestFullscreen||el.mozRequestFullScreen||el.msRequestFullscreen;
+  if(req){
+    try{
+      const p=req.call(el);
+      if(p && typeof p.catch==='function'){ p.catch(()=>showFsHint()); }
+    }catch(e){ showFsHint(); }
+  }else{
+    showFsHint();
+  }
+}
 </script></body></html>"""
     )
     return html.replace("__HDR_TITLE__", hdr_title).replace("__DATA__", data_json)
@@ -1543,11 +1670,26 @@ with aba1:
 
     st.markdown("---")
     _sub_mapa = (
-        "área delimitada e potencial aquífero por sondagem (camadas prevista e observada)"
+        "limites geográficos de Cabo Ledo e potencial aquífero por sondagem (previsto e observado)"
         if FONTE_DADOS == "sintetico"
-        else "área delimitada e georreferenciação das SEVs reais"
+        else "limites geográficos de Cabo Ledo e georreferenciação das SEVs reais"
     )
-    section("Mapa da zona de estudo — Cabo Ledo", "map", _sub_mapa)
+    _c_mhdr, _c_mfs = st.columns([3.2, 1.3])
+    with _c_mhdr:
+        section("Mapa geográfico — Cabo Ledo", "map", _sub_mapa)
+    with _c_mfs:
+        _expandir_mapa = st.toggle(
+            "⛶ Expandir mapa (tela cheia)",
+            value=False,
+            key="vg_expand_map",
+            help="Alarga a área útil do painel e amplia a altura do mapa. Também pode usar o botão 'Ecrã inteiro' dentro da barra superior do mapa.",
+        )
+
+    if _expandir_mapa:
+        st.markdown(
+            "<style>.block-container{max-width:98vw !important;padding-left:1.5rem !important;padding-right:1.5rem !important;}</style>",
+            unsafe_allow_html=True,
+        )
 
     if area_info.get("aviso"):
         st.warning(area_info["aviso"], icon=":material/warning:")
@@ -1558,10 +1700,10 @@ with aba1:
     if not f.empty:
         sel_sev = f_sevs[0] if len(f_sevs) == 1 else None
         mapa_html = _gerar_mapa_html(f, area_info=area_info, seleccionado=sel_sev, fonte=FONTE_DADOS)
-        components.html(mapa_html, height=555, scrolling=False)
+        components.html(mapa_html, height=840 if _expandir_mapa else 620, scrolling=False)
         n_area_vis = int((f.get("Dentro_da_Area_Estudo", pd.Series(0, index=f.index)) == 1).sum())
-        _dica_obs = " Alterne a camada 'Classe observada (simulador)' (valor conhecido no simulador) no canto superior direito." if FONTE_DADOS == "sintetico" else ""
-        st.caption(f"{n_area_vis} SEVs dentro da área de estudo · Use os botões no topo do mapa para filtrar por classe.{_dica_obs}")
+        _dica_obs = " Alterne 'Classe observada (simulador)' no selector de camadas (canto superior direito)." if FONTE_DADOS == "sintetico" else ""
+        st.caption(f"{n_area_vis} SEVs dentro dos limites geográficos de Cabo Ledo · Barra superior do mapa sem sobreposições para filtrar classes, alternar enquadramento e activar ecrã inteiro.{_dica_obs}")
     else:
         st.info("Sem SEVs para mostrar com os filtros actuais.")
 
@@ -2509,15 +2651,20 @@ with aba3:
 
         # Selo de estabilidade da previsão (N9)
         n9_raw = row.get("N9_estabilidade", "—")
-        n9_txt = str(n9_raw) if pd.notna(n9_raw) and str(n9_raw).strip() else "—"
+        n9_txt = str(n9_raw).strip() if pd.notna(n9_raw) and str(n9_raw).strip() else "—"
         n9_cons = row.get("N9_consenso_T2", np.nan)
-        n9_cons_str = f" ({int(n9_cons)}/3)" if pd.notna(n9_cons) else ""
-        if "estavel" in n9_txt.lower() or "estável" in n9_txt.lower():
-            n9_badge = f'<span class="badge-estavel">N9: Estável{n9_cons_str}</span>'
-        elif "sensivel" in n9_txt.lower() or "sensível" in n9_txt.lower():
-            n9_badge = f'<span class="badge-sensivel">N9: Sensível{n9_cons_str}</span>'
+        n9_cons_str = ""
+        if pd.notna(n9_cons):
+            cons_s = str(n9_cons).strip()
+            if cons_s and cons_s not in ("—", "nan", "None"):
+                n9_cons_str = f" ({cons_s})" if "/" in cons_s else f" ({int(float(cons_s))}/3)"
+        n9_low = n9_txt.lower()
+        if "estavel" in n9_low or "estável" in n9_low or n9_low == "alta":
+            n9_badge = f'<span class="badge-estavel">N9: {n9_txt}{n9_cons_str}</span>'
+        elif "sensivel" in n9_low or "sensível" in n9_low or "moderada" in n9_low or "baixa" in n9_low:
+            n9_badge = f'<span class="badge-sensivel">N9: {n9_txt}{n9_cons_str}</span>'
         elif n9_txt not in ("—", "nan"):
-            n9_badge = f'<span class="badge-real">N9: {n9_txt}</span>'
+            n9_badge = f'<span class="badge-real">N9: {n9_txt}{n9_cons_str}</span>'
         else:
             n9_badge = ""
 

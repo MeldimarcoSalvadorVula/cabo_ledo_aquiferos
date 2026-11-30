@@ -325,3 +325,38 @@ class TestPastasDataV34:
     def test_apenas_tres_pastas_em_data(self):
         dirs = sorted(p.name for p in (ROOT / "data").iterdir() if p.is_dir() and not p.name.startswith("."))
         assert dirs == ["_fonte_simulacao", "real", "treino"], f"Pastas em data/: {dirs}"
+
+
+class TestMapaMelhoradoV34:
+
+    def test_area_estudo_real_geoboundaries_e_limites(self):
+        from src.geoespacial import carregar_area_estudo, ponto_na_area
+
+        area = carregar_area_estudo()
+        assert area["origem"] == "geoBoundaries_INE_Angola"
+        assert area["eh_placeholder"] is False
+        assert area["rotulo"] == "Limites geográficos de Cabo Ledo"
+        assert ponto_na_area(-9.656, 13.233, area_info=area) == 1
+        assert ponto_na_area(-5.0, 12.0, area_info=area) == 0
+        lim_path = ROOT / "data" / "real" / "limites_administrativos.geojson"
+        assert lim_path.exists()
+
+    def test_mapa_streamlit_fullscreen_mascara_e_sem_hipercentro(self):
+        app_txt = (ROOT / "app" / "app_streamlit.py").read_text(encoding="utf-8")
+        assert 'key="vg_expand_map"' in app_txt
+        assert "#map-topbar" in app_txt
+        assert "toggleFullscreen" in app_txt
+        assert "mascaraGroup" in app_txt
+        assert "Limites geográficos de Cabo Ledo" in app_txt
+        assert "Hipercentro Legal" not in app_txt
+
+    def test_mapa_cartografico_sem_hipercentro(self):
+        mc_txt = (ROOT / "src" / "mapa_cartografico.py").read_text(encoding="utf-8")
+        assert "Hipercentro Legal" not in mc_txt
+        assert "_desenhar_encarte" in mc_txt
+
+    def test_relatorio_e_excel_organizados_existem(self):
+        pdf = ROOT / "docs" / "Relatorio_Tecnico_Cabo_Ledo_v3.pdf"
+        assert pdf.exists() and pdf.stat().st_size > 1_000_000
+        assert (ROOT / "docs" / "dados_organizados" / "datasets_treino_teste_organizados.xlsx").exists()
+        assert (ROOT / "docs" / "dados_organizados" / "dados_reais_organizados.xlsx").exists()

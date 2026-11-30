@@ -125,9 +125,9 @@ def _desenhar_encarte(
     lon_centro: float,
     limites_path: Path,
 ) -> bool:
-    """Encarte de localização: região administrativa com estrela vermelha no local."""
+    """Encarte de localização regional: destaca Cabo Ledo entre regiões envolventes."""
     ax_ins.set_xticks([]); ax_ins.set_yticks([])
-    ax_ins.set_facecolor("#eef2f7")
+    ax_ins.set_facecolor("#dfeefb")  # Oceano Atlântico discreto
     for sp in ax_ins.spines.values():
         sp.set_edgecolor("#475569"); sp.set_linewidth(1.0)
 
@@ -136,7 +136,11 @@ def _desenhar_encarte(
             gj = json.loads(limites_path.read_text(encoding="utf-8"))
             feats = gj.get("features", []) if isinstance(gj, dict) else []
             drawn = False
+            cl_bounds = None
             for ft in feats:
+                props = ft.get("properties") or {}
+                nome_f = str(props.get("nome", "")).strip()
+                eh_cl = bool(props.get("eh_area_estudo")) or ("cabo ledo" in nome_f.lower())
                 geom  = ft.get("geometry") or {}
                 gtype = geom.get("type", "")
                 coords = geom.get("coordinates", [])
@@ -147,15 +151,32 @@ def _desenhar_encarte(
                     rings = [p[0] for p in coords if p]
                 for ring in rings:
                     arr = np.array(ring, dtype=float)
-                    ax_ins.fill(arr[:, 0], arr[:, 1], fc="#dde6f0", ec="#475569", lw=0.6)
+                    if eh_cl:
+                        ax_ins.fill(arr[:, 0], arr[:, 1], fc="#fde68a", ec="#c0392b", lw=1.4, zorder=4)
+                        cl_bounds = (arr[:, 0].min(), arr[:, 0].max(), arr[:, 1].min(), arr[:, 1].max())
+                    else:
+                        ax_ins.fill(arr[:, 0], arr[:, 1], fc="#e2e8f0", ec="#94a3b8", lw=0.5, zorder=2)
                     drawn = True
             if drawn:
-                ax_ins.plot([lon_centro], [lat_centro],
-                            marker="*", ms=11, color="#c0392b", zorder=10,
-                            markeredgecolor="black", markeredgewidth=0.6)
-                ax_ins.set_title("Localização", fontsize=8, fontweight="bold",
+                if cl_bounds is not None:
+                    cx = 0.5 * (cl_bounds[0] + cl_bounds[1])
+                    cy = 0.5 * (cl_bounds[2] + cl_bounds[3])
+                    ax_ins.plot([13.24], [-9.66], marker="o", ms=4.5, color="#c0392b",
+                                markeredgecolor="white", markeredgewidth=0.6, zorder=10)
+                    ax_ins.text(cx + 0.04, cy + 0.10, "Cabo\nLedo", fontsize=6.5, fontweight="bold",
+                                color="#7f1d1d", ha="center", va="center", zorder=11,
+                                bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.65))
+                    ax_ins.set_xlim(max(12.85, cl_bounds[0] - 0.35), min(14.35, cl_bounds[1] + 0.45))
+                    ax_ins.set_ylim(cl_bounds[2] - 0.25, cl_bounds[3] + 0.45)
+                else:
+                    ax_ins.plot([lon_centro], [lat_centro],
+                                marker="*", ms=9, color="#c0392b", zorder=10,
+                                markeredgecolor="black", markeredgewidth=0.5)
+                ax_ins.text(13.02, -9.95, "Oceano\nAtlântico", fontsize=5.8, color="#3b6998",
+                            style="italic", ha="center", va="center", zorder=5)
+                ax_ins.set_title("Enquadramento Regional", fontsize=8, fontweight="bold",
                                  color="#0d2137", pad=3)
-                ax_ins.set_aspect("equal", adjustable="datalim")
+                ax_ins.set_aspect("equal")
                 return True
         except Exception:
             pass
@@ -164,7 +185,7 @@ def _desenhar_encarte(
         "encarte\nindisponível\n(fornecer\nlimites_administrativos\n.geojson em data/real/)",
         ha="center", va="center", fontsize=7, color="#64748b", style="italic",
         transform=ax_ins.transAxes)
-    ax_ins.set_title("Localização", fontsize=8, fontweight="bold", color="#0d2137", pad=3)
+    ax_ins.set_title("Enquadramento Regional", fontsize=8, fontweight="bold", color="#0d2137", pad=3)
     return False
 
 
@@ -206,8 +227,9 @@ def gerar_mapa_cartografico(
     ax_blk  = fig.add_subplot(gs[2, 1])   # bloco de título (baixo direita)
 
     # ── Fundo e quadrícula discreta ──────────────────────────────────────────
-    ax.set_facecolor("#f9f9f7")           # creme muito claro (papel cartográfico)
-    ax.grid(True, linestyle=":", linewidth=0.4, color="#cccccc", zorder=1)
+    tem_lim = lim_path.exists()
+    ax.set_facecolor("#e8f2fa" if tem_lim else "#f9f9f7")
+    ax.grid(True, linestyle=":", linewidth=0.4, color="#cbd5e1", zorder=1)
     for sp in ax.spines.values():
         sp.set_edgecolor("#888888"); sp.set_linewidth(1.0)
 
@@ -235,9 +257,10 @@ def gerar_mapa_cartografico(
 
     lon_min, lon_max = min(all_lons), max(all_lons)
     lat_min, lat_max = min(all_lats), max(all_lats)
-    pad_lon = max((lon_max - lon_min) * 0.32, 0.007)
-    pad_lat = max((lat_max - lat_min) * 0.28, 0.006)
-    lon_lo, lon_hi = lon_min - pad_lon, lon_max + pad_lon
+    pad_lon_w = max((lon_max - lon_min) * (0.34 if tem_lim else 0.32), 0.007)
+    pad_lon_e = max((lon_max - lon_min) * (0.12 if tem_lim else 0.32), 0.007)
+    pad_lat   = max((lat_max - lat_min) * (0.09 if tem_lim else 0.28), 0.006)
+    lon_lo, lon_hi = lon_min - pad_lon_w, lon_max + pad_lon_e
     lat_lo, lat_hi = lat_min - pad_lat, lat_max + pad_lat
     lat_centro  = 0.5 * (lat_lo + lat_hi)
     lon_centro  = 0.5 * (lon_lo + lon_hi)
@@ -251,26 +274,58 @@ def gerar_mapa_cartografico(
     ax.set_xlabel("Longitude (°WGS84)", fontsize=8, color="#555555", labelpad=4)
     ax.set_ylabel("Latitude (°WGS84)",  fontsize=8, color="#555555", labelpad=4)
 
-    # ── 2. Polígono da área de estudo — BORDA VERMELHA + PREENCHIMENTO AMARELO ─
+    # ── 1b. Regiões envolventes (contexto geográfico esbatido) ────────────────
+    tem_envolvente = False
+    if tem_lim:
+        try:
+            gj_env = json.loads(lim_path.read_text(encoding="utf-8"))
+            for ft in gj_env.get("features", []):
+                props = ft.get("properties") or {}
+                nome_f = str(props.get("nome", "")).strip()
+                eh_cl = bool(props.get("eh_area_estudo")) or ("cabo ledo" in nome_f.lower())
+                if eh_cl:
+                    continue
+                geom = ft.get("geometry") or {}
+                gtype, coords = geom.get("type", ""), geom.get("coordinates", [])
+                rings_env = [coords[0]] if gtype == "Polygon" and coords else ([p[0] for p in coords if p] if gtype == "MultiPolygon" else [])
+                for rg in rings_env:
+                    arr_e = np.array(rg, dtype=float)
+                    ax.add_patch(MplPolygon(
+                        arr_e[:, :2], closed=True,
+                        facecolor="#e9edf2", edgecolor="#cbd5e1", linewidth=0.7, zorder=2,
+                    ))
+                    tem_envolvente = True
+            if tem_envolvente and lon_hi - lon_lo > 0.35:
+                ax.text(lon_lo + 0.04 * (lon_hi - lon_lo), lat_centro + 0.15 * (lat_hi - lat_lo),
+                        "OCEANO\nATLÂNTICO", fontsize=8, style="italic", color="#4b7aa8",
+                        ha="left", va="center", zorder=3)
+        except Exception:
+            tem_envolvente = False
+
+    # ── 2. Polígono geográfico de Cabo Ledo — destaque claro ──────────────────
     has_poly = False
     for ring in info_area.get("aneis_area", []):
         arr = np.array(ring, dtype=float)
-        # Preenchimento amarelo/bege
         ax.add_patch(MplPolygon(
             arr[:, :2], closed=True,
-            facecolor=_COR_POL_FILL,
+            facecolor=(0.99, 0.94, 0.70, 0.58) if tem_lim else _COR_POL_FILL,
             edgecolor=_COR_POL_BORDA,
-            linewidth=2.8,
+            linewidth=2.6,
             zorder=4,
         ))
         has_poly = True
+    if has_poly and (lon_max - lon_min) > 0.25:
+        arr0 = np.array(info_area["aneis_area"][0], dtype=float)
+        ax.text(float(np.mean(arr0[:, 0])) + 0.14, float(np.mean(arr0[:, 1])) + 0.14,
+                "CABO LEDO\n(Área de estudo)", fontsize=8.5, fontweight="bold",
+                color="#7f1d1d", ha="center", va="center", zorder=6,
+                bbox=dict(boxstyle="round,pad=0.28", fc="white", ec="#c0392b", alpha=0.88, lw=0.8))
 
-    # Limite legal tracejado (se existir)
     for ring in info_area.get("aneis_legais", []):
         arr = np.array(ring, dtype=float)
         ax.add_patch(MplPolygon(
             arr[:, :2], closed=True, fill=False,
-            edgecolor=_COR_POL_BORDA2, linewidth=2.0, linestyle="--", zorder=5,
+            edgecolor=_COR_POL_BORDA2, linewidth=1.8, linestyle="--", zorder=5,
         ))
 
     modo_sintetico = getattr(C, "FONTE_DADOS", "sintetico") == "sintetico"
@@ -373,14 +428,52 @@ def gerar_mapa_cartografico(
                 zorder=15,
             )
 
+    # ── 4b. Sub-quadro de ampliação do sector de sondagens (quando área extensa) ─
+    if len(df_r_gps) > 10 and (lon_hi - lon_lo) > 0.35 and (lat_hi - lat_lo) > 0.35:
+        sv_lon0, sv_lon1 = float(df_r_gps["Longitude"].min()), float(df_r_gps["Longitude"].max())
+        sv_lat0, sv_lat1 = float(df_r_gps["Latitude"].min()), float(df_r_gps["Latitude"].max())
+        if (sv_lon1 - sv_lon0) < 0.25 * (lon_hi - lon_lo):
+            pad_z = 0.012
+            zx0, zx1 = sv_lon0 - pad_z, sv_lon1 + pad_z
+            zy0, zy1 = sv_lat0 - pad_z, sv_lat1 + pad_z
+            ax.add_patch(plt.Rectangle(
+                (zx0, zy0), zx1 - zx0, zy1 - zy0,
+                fill=False, edgecolor="#0d2137", linewidth=1.2, linestyle="--", zorder=12,
+            ))
+            # Caixa de zoom posicionada no Oceano Atlântico (canto inferior esquerdo, sem cobrir terra)
+            ax_z = ax.inset_axes([0.03, 0.14, 0.34, 0.28], zorder=18)
+            ax_z.set_facecolor("#e8f2fa" if tem_lim else "#f9f9f7")
+            for ring in info_area.get("aneis_area", []):
+                arr = np.array(ring, dtype=float)
+                ax_z.add_patch(MplPolygon(
+                    arr[:, :2], closed=True,
+                    facecolor=(0.99, 0.94, 0.70, 0.65), edgecolor=_COR_POL_BORDA, linewidth=1.6, zorder=2,
+                ))
+            for _, r_z in df_r_gps.iterrows():
+                pot_z = str(r_z.get("Potencial", "medio")).lower().strip()
+                ax_z.scatter([float(r_z["Longitude"])], [float(r_z["Latitude"])],
+                             s=14, c=_COR_POT.get(pot_z, _COR_SEV_REAL),
+                             edgecolors="white", linewidths=0.35, alpha=0.9, zorder=5)
+            ax_z.set_xlim(zx0, zx1); ax_z.set_ylim(zy0, zy1)
+            ax_z.set_aspect("equal")
+            ax_z.set_xticks([]); ax_z.set_yticks([])
+            ax_z.set_title("Ampliação — Sector das sondagens", fontsize=7.3, fontweight="bold",
+                           color="#0d2137", pad=3,
+                           bbox=dict(boxstyle="square,pad=0.15", fc="white", ec="none", alpha=0.88))
+            for sp in ax_z.spines.values():
+                sp.set_edgecolor("#0d2137"); sp.set_linewidth(1.1)
+            # Ligação visual entre o rectângulo tracejado e o quadro ampliado
+            ax.annotate("", xy=(zx0, zy0), xytext=(lon_lo + 0.37 * (lon_hi - lon_lo), lat_lo + 0.42 * (lat_hi - lat_lo)),
+                        arrowprops=dict(arrowstyle="->", color="#0d2137", lw=0.9, ls="--"), zorder=17)
+
     # ── 5. Seta do Norte + Escala Gráfica ─────────────────────────────────────
     _desenhar_seta_norte(ax, x=0.955, y=0.945)
     escala_aprox = _desenhar_escala_grafica(ax, lat_centro, lon_lo, lon_hi, lat_lo, lat_hi)
 
     # ── 6. Título do mapa (topo) ───────────────────────────────────────────────
     fig.suptitle(
-        "Mapa Cartográfico — Área de Estudo e Sondagens Eléctricas Verticais\n"
-        "Cabo Ledo, Luanda, Angola",
+        "Mapa Cartográfico — Limites Geográficos de Cabo Ledo e Sondagens\n"
+        "Cabo Ledo, Angola",
         fontsize=13, fontweight="bold", color="#0d2137", y=0.975,
     )
 
@@ -401,19 +494,24 @@ def gerar_mapa_cartografico(
     for sp in ax_leg.spines.values():
         sp.set_edgecolor("#aaaaaa"); sp.set_linewidth(0.8)
 
-    rot_area = "Área de estudo (Cabo Ledo)" if modo_normal_v1 else info_area.get("rotulo", "Área de estudo")
+    rot_area = "Limites geográficos de Cabo Ledo" if modo_normal_v1 else info_area.get("rotulo", "Limites geográficos de Cabo Ledo")
 
     handles = []
-    # Área de estudo: patch bege com borda vermelha
+    # Área de estudo: destaque bege/amarelo com borda vermelha
     handles.append(mpatches.Patch(
-        facecolor=_COR_POL_FILL[:3] + (0.7,),
+        facecolor=(0.99, 0.94, 0.70, 0.8),
         edgecolor=_COR_POL_BORDA, linewidth=2.0,
         label=rot_area,
     ))
+    if tem_envolvente:
+        handles.append(mpatches.Patch(
+            facecolor="#e9edf2", edgecolor="#cbd5e1", linewidth=1.0,
+            label="Regiões envolventes",
+        ))
     if info_area.get("aneis_legais"):
         handles.append(Line2D(
-            [0], [0], color=_COR_POL_BORDA2, lw=2.0, linestyle="--",
-            label="Limite do Hipercentro Legal\n(Lei Municipal …)",
+            [0], [0], color=_COR_POL_BORDA2, lw=1.8, linestyle="--",
+            label="Delimitação adicional",
         ))
 
     if modo_normal_v1:

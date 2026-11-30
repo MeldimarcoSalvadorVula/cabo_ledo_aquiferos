@@ -389,7 +389,7 @@ def carregar_area_estudo(caminho: Optional[Path] = None) -> dict[str, Any]:
         rotulo = (
             "Área de estudo (esquemática, fictícia)"
             if eh_ph
-            else "Área de estudo (Cabo Ledo)"
+            else "Limites geográficos de Cabo Ledo"
         )
         return {
             "geojson": gj,
