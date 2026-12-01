@@ -349,6 +349,10 @@ class TestMapaMelhoradoV34:
         assert "mascaraGroup" in app_txt
         assert "Limites geográficos de Cabo Ledo" in app_txt
         assert "Hipercentro Legal" not in app_txt
+        assert "📍" not in app_txt
+        assert "🗺" not in app_txt
+        assert "🔐" not in app_txt
+        assert "<svg" in app_txt
 
     def test_mapa_cartografico_sem_hipercentro(self):
         mc_txt = (ROOT / "src" / "mapa_cartografico.py").read_text(encoding="utf-8")
@@ -357,6 +361,8 @@ class TestMapaMelhoradoV34:
 
     def test_relatorio_e_excel_organizados_existem(self):
         pdf = ROOT / "docs" / "Relatorio_Tecnico_Cabo_Ledo_v3.pdf"
+        manual = ROOT / "docs" / "Manual_Utilizador_Dashboard_Cabo_Ledo.pdf"
         assert pdf.exists() and pdf.stat().st_size > 1_000_000
+        assert manual.exists() and manual.stat().st_size > 2_000_000
         assert (ROOT / "docs" / "dados_organizados" / "datasets_treino_teste_organizados.xlsx").exists()
         assert (ROOT / "docs" / "dados_organizados" / "dados_reais_organizados.xlsx").exists()

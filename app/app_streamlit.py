@@ -973,7 +973,7 @@ html,body{height:100%;margin:0;padding:0;overflow:hidden;font-family:'Inter',-ap
 .tb-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .tb-group{display:flex;align-items:center;gap:4px;background:rgba(255,255,255,0.06);padding:3px 6px;border-radius:6px;border:1px solid rgba(255,255,255,0.12)}
 .tb-lbl{color:#94a3b8;font-size:10.5px;font-weight:600;margin-right:2px;white-space:nowrap}
-.fbtn,.vbtn{background:transparent;border:1px solid rgba(255,255,255,0.22);color:#cbd5e1;padding:3px 9px;border-radius:4px;font-size:11px;font-weight:600;cursor:pointer;font-family:'Inter',sans-serif;transition:all 0.15s;line-height:1.45;white-space:nowrap}
+.fbtn,.vbtn{background:transparent;border:1px solid rgba(255,255,255,0.22);color:#cbd5e1;padding:3px 9px;border-radius:4px;font-size:11px;font-weight:600;cursor:pointer;font-family:'Inter',sans-serif;transition:all 0.15s;line-height:1.45;white-space:nowrap;display:inline-flex;align-items:center;gap:5px}
 .fbtn:hover,.vbtn:hover{background:rgba(255,255,255,0.12);color:#fff}
 .fbtn.a-all{border-color:#60a5fa;color:#93c5fd;background:rgba(96,165,250,0.16)}
 .fbtn.a-alto{border-color:#1a8a5c;color:#4ade80;background:rgba(26,138,92,0.22)}
@@ -1036,10 +1036,10 @@ html,body{height:100%;margin:0;padding:0;overflow:hidden;font-family:'Inter',-ap
       </div>
       <div class="tb-group">
         <span class="tb-lbl">Vista:</span>
-        <button class="vbtn active" id="v-area" onclick="enquadrarArea()" title="Mostra os limites geográficos completos de Cabo Ledo">🗺 Cabo Ledo</button>
-        <button class="vbtn"        id="v-sev"  onclick="focarSondagens()" title="Aproxima o mapa ao sector das sondagens seleccionadas">📍 Sondagens</button>
+        <button class="vbtn active" id="v-area" onclick="enquadrarArea()" title="Mostra os limites geográficos completos de Cabo Ledo"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="2.5 5 6.5 2.5 13.5 4.5 12 12.5 6.5 13.5 2.5 10.5"/></svg>Cabo Ledo</button>
+        <button class="vbtn"        id="v-sev"  onclick="focarSondagens()" title="Aproxima o mapa ao sector das sondagens seleccionadas"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="4.5"/><circle cx="8" cy="8" r="1.4" fill="currentColor" stroke="none"/><line x1="8" y1="1.5" x2="8" y2="3.5"/><line x1="8" y1="12.5" x2="8" y2="14.5"/><line x1="1.5" y1="8" x2="3.5" y2="8"/><line x1="12.5" y1="8" x2="14.5" y2="8"/></svg>Sondagens</button>
       </div>
-      <button id="btn-fs" onclick="toggleFullscreen()" title="Expandir mapa para ecrã inteiro mantendo filtros, camadas e legenda">⛶ Ecrã inteiro</button>
+      <button id="btn-fs" onclick="toggleFullscreen()" title="Expandir mapa para ecrã inteiro mantendo filtros, camadas e legenda"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="10 2.5 13.5 2.5 13.5 6"/><polyline points="6 13.5 2.5 13.5 2.5 10"/><line x1="13.5" y1="2.5" x2="9.5" y2="6.5"/><line x1="2.5" y1="13.5" x2="6.5" y2="9.5"/></svg>Ecrã inteiro</button>
     </div>
   </div>
   <div id="map-stage">
@@ -1267,11 +1267,13 @@ lg.onAdd=()=>{
 };
 lg.addTo(map);
 
+const SVG_FS_ENTER='<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="10 2.5 13.5 2.5 13.5 6"/><polyline points="6 13.5 2.5 13.5 2.5 10"/><line x1="13.5" y1="2.5" x2="9.5" y2="6.5"/><line x1="2.5" y1="13.5" x2="6.5" y2="9.5"/></svg>Ecrã inteiro';
+const SVG_FS_EXIT='<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="13.5 6 10 6 10 2.5"/><polyline points="2.5 10 6 10 6 13.5"/><line x1="10" y1="6" x2="14" y2="2"/><line x1="6" y1="10" x2="2" y2="14"/></svg>Sair do ecrã inteiro';
 function syncFsUi(){
   const btn=document.getElementById('btn-fs');
   const fsEl=document.fullscreenElement||document.webkitFullscreenElement||document.mozFullScreenElement;
   if(btn){
-    btn.innerText=fsEl?'✕ Sair do ecrã inteiro':'⛶ Ecrã inteiro';
+    btn.innerHTML=fsEl?SVG_FS_EXIT:SVG_FS_ENTER;
   }
   setTimeout(()=>{ map.invalidateSize(); }, 120);
 }
@@ -1572,7 +1574,7 @@ with st.sidebar:
     # ── Administrador (gravação, edição GPS e backup) ─────────────────────────
     st.markdown(f'<div class="sidebar-section">{icon("lock", 14, "#94a3b8")}Administração</div>',
                 unsafe_allow_html=True)
-    with st.expander("🔐 Administrador", expanded=False):
+    with st.expander("Administrador", icon=":material/admin_panel_settings:", expanded=False):
         if _is_admin():
             st.success("Sessão de administrador activa.")
             if _store.disco_efemero():
