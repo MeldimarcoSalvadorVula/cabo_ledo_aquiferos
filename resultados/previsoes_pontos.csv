@@ -146,7 +146,7 @@ SIM0144,alto,alto,0.833,False,1,7.22665,doce,0
 SIM0145,medio,medio,0.663,False,1,6.22299,salobra,0
 SIM0146,baixo,baixo,0.728,False,1,14.56474,salobra,0
 SIM0147,alto,alto,0.992,False,1,9.87472,doce,0
-SIM0148,baixo,baixo,0.884,False,0,,sem_aquifero,0
+SIM0148,baixo,baixo,0.883,False,0,,sem_aquifero,0
 SIM0149,baixo,baixo,0.878,False,0,,sem_aquifero,0
 SIM0150,baixo,baixo,0.713,False,1,18.77385,salobra,0
 SIM0151,baixo,baixo,0.744,False,0,,sem_aquifero,0
@@ -239,7 +239,7 @@ SIM0237,alto,alto,0.709,False,1,26.8473,doce,1
 SIM0238,baixo,baixo,0.488,True,1,20.06951,salobra,1
 SIM0239,alto,alto,0.578,False,1,1.90012,doce,0
 SIM0240,baixo,baixo,0.483,True,0,,sem_aquifero,1
-SIM0241,baixo,baixo,0.747,False,0,,sem_aquifero,1
+SIM0241,baixo,baixo,0.746,False,0,,sem_aquifero,1
 SIM0242,baixo,baixo,0.643,False,1,12.64022,salobra,0
 SIM0243,alto,alto,0.922,False,1,13.64528,doce,0
 SIM0244,medio,medio,0.562,False,1,17.16103,salobra,0
@@ -1069,7 +1069,7 @@ SIM1067,alto,medio,0.48,True,1,8.09846,doce,1
 SIM1068,alto,alto,0.572,False,1,14.89454,doce,1
 SIM1069,baixo,baixo,0.615,False,1,1.75621,salobra,0
 SIM1070,baixo,baixo,0.761,False,1,9.06788,salobra,0
-SIM1071,baixo,baixo,0.55,False,1,11.55769,salobra,0
+SIM1071,baixo,baixo,0.55,True,1,11.55769,salobra,0
 SIM1072,baixo,baixo,0.51,True,1,5.83871,salobra,0
 SIM1073,baixo,baixo,0.731,False,1,20.56649,salobra,0
 SIM1074,baixo,baixo,0.535,True,1,17.71853,salobra,1
@@ -1288,7 +1288,7 @@ SIM1286,alto,alto,0.938,False,1,10.64157,doce,0
 SIM1287,alto,alto,0.932,False,1,28.39995,doce,0
 SIM1288,medio,medio,0.609,False,1,13.05858,salobra,0
 SIM1289,baixo,baixo,0.847,False,0,,sem_aquifero,0
-SIM1290,alto,alto,0.854,False,1,16.68264,doce,0
+SIM1290,alto,alto,0.855,False,1,16.68264,doce,0
 SIM1291,baixo,baixo,0.688,False,0,,sem_aquifero,0
 SIM1292,baixo,baixo,0.874,False,0,,sem_aquifero,0
 SIM1293,alto,alto,0.775,False,1,14.59553,doce,0
