@@ -198,6 +198,7 @@ def gerar_mapa_cartografico(
     incluir_simuladas: bool = True,
     limites_admin_path: Optional[Path] = None,
     dpi: int = 200,
+    modo_pixeis: bool = False,
 ) -> bytes:
     """Gera mapa cartográfico estilo planta cadastral (PNG ou PDF) inteiramente em memória."""
     fmt = formato.lower().strip()
@@ -356,7 +357,8 @@ def gerar_mapa_cartografico(
     tem_medido      = False
     tem_carregada   = False
     n_sevs_mapa     = len(df_r_gps)
-    muitas_sevs     = n_sevs_mapa > 25
+    eh_pixeis       = bool(modo_pixeis or (not df_r_gps.empty and "Pixel_ID" in df_r_gps.columns))
+    muitas_sevs     = eh_pixeis or (n_sevs_mapa > 25)
     coord_counts: dict[tuple[float, float], int] = {}
 
     for _, r in df_r_gps.iterrows():
@@ -391,7 +393,12 @@ def gerar_mapa_cartografico(
                 )
 
         # Marcador
-        if eh_ph:
+        if eh_pixeis:
+            ax.scatter([lon_v], [lat_v],
+                       marker="s", s=16,
+                       c=cor_p, edgecolors="white",
+                       linewidths=0.35, alpha=0.88, zorder=10)
+        elif eh_ph:
             ax.scatter([lon_v], [lat_v],
                        marker="D", s=100,
                        c=_COR_SEV_PH, edgecolors="#78350f",
@@ -452,12 +459,13 @@ def gerar_mapa_cartografico(
             for _, r_z in df_r_gps.iterrows():
                 pot_z = str(r_z.get("Potencial", "medio")).lower().strip()
                 ax_z.scatter([float(r_z["Longitude"])], [float(r_z["Latitude"])],
-                             s=14, c=_COR_POT.get(pot_z, _COR_SEV_REAL),
-                             edgecolors="white", linewidths=0.35, alpha=0.9, zorder=5)
+                             marker="s" if eh_pixeis else "o",
+                             s=10 if eh_pixeis else 14, c=_COR_POT.get(pot_z, _COR_SEV_REAL),
+                             edgecolors="white", linewidths=0.25 if eh_pixeis else 0.35, alpha=0.9, zorder=5)
             ax_z.set_xlim(zx0, zx1); ax_z.set_ylim(zy0, zy1)
             ax_z.set_aspect("equal")
             ax_z.set_xticks([]); ax_z.set_yticks([])
-            ax_z.set_title("Ampliação — Sector das sondagens", fontsize=7.3, fontweight="bold",
+            ax_z.set_title("Ampliação — Sector de píxeis 30 m" if eh_pixeis else "Ampliação — Sector das sondagens", fontsize=7.3, fontweight="bold",
                            color="#0d2137", pad=3,
                            bbox=dict(boxstyle="square,pad=0.15", fc="white", ec="none", alpha=0.88))
             for sp in ax_z.spines.values():
@@ -472,8 +480,11 @@ def gerar_mapa_cartografico(
 
     # ── 6. Título do mapa (topo) ───────────────────────────────────────────────
     fig.suptitle(
-        "Mapa Cartográfico — Limites Geográficos de Cabo Ledo e Sondagens\n"
-        "Cabo Ledo, Angola",
+        (
+            "Mapa Cartográfico — Potencial Aquífero por Píxel (30 m × 30 m)\nCabo Ledo, Angola"
+            if eh_pixeis
+            else "Mapa Cartográfico — Limites Geográficos de Cabo Ledo e Sondagens\nCabo Ledo, Angola"
+        ),
         fontsize=13, fontweight="bold", color="#0d2137", y=0.975,
     )
 
@@ -514,7 +525,14 @@ def gerar_mapa_cartografico(
             label="Delimitação adicional",
         ))
 
-    if modo_normal_v1:
+    if eh_pixeis:
+        handles.append(Line2D(
+            [0], [0], marker="s", color="w",
+            markerfacecolor=_COR_SEV_REAL, markeredgecolor="white",
+            ms=8.0, markeredgewidth=1.0,
+            label="Píxeis 30 m × 30 m (900 m²/px)",
+        ))
+    elif modo_normal_v1:
         if not muitas_sevs:
             handles.append(Line2D(
                 [0], [0], color="#0d2137", lw=1.8,
@@ -603,7 +621,11 @@ def gerar_mapa_cartografico(
     if not df_r_gps.empty and "Dentro_da_Area_Estudo" in df_r_gps.columns:
         n_dentro = int((df_r_gps["Dentro_da_Area_Estudo"] == 1).sum())
 
-    if modo_normal_v1:
+    if eh_pixeis:
+        area_ha = len(df_r_gps) * 0.09
+        avisos = ["MODELAGEM SIG + ML (30 m)"]
+        rot_qtd = f"PÍXEIS: {len(df_r_gps)} ({area_ha:.2f} ha · {n_dentro} na área)"
+    elif modo_normal_v1:
         avisos = ["DADOS SINTÉTICOS (TESTE)"]
         rot_qtd = f"SEVs MOSTRADAS: {len(df_r_gps)} ({n_dentro} na área)"
     else:
@@ -631,8 +653,9 @@ def gerar_mapa_cartografico(
     )
 
     # Corpo do bloco de título
+    _tit_blk = "Potencial Aquífero (Píxeis 30 m)" if eh_pixeis else "Área de Estudo e Rede SEV"
     corpo = (
-        f"TÍTULO: Área de Estudo e Rede SEV\n"
+        f"TÍTULO: {_tit_blk}\n"
         f"DATA: {datetime.now().strftime('%d/%m/%Y')}\n"
         f"ESCALA APROX.: 1 : {escala_aprox:,}\n"
         f"DATUM: WGS84 · UTM 33S (EPSG:32733)\n"

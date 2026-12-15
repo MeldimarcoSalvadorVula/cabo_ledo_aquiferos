@@ -1,0 +1,393 @@
+{
+  "validacao_espacial": [
+    {
+      "modelo_chave": "estrutural",
+      "modelo_nome": "Estrutural",
+      "algo_chave": "xgb",
+      "algoritmo": "XGBoost",
+      "spatial_acc_mean": 0.4952619843924192,
+      "spatial_acc_std": 0.07888288749539038,
+      "spatial_f1_mean": 0.4697198839077121,
+      "spatial_auc_mean": 0.6694056200235455,
+      "n_blocos": 4,
+      "detalhe_blocos": [
+        {
+          "bloco": "Q1",
+          "n": 117,
+          "acc": 0.38461538461538464,
+          "auc": 0.674117599330707
+        },
+        {
+          "bloco": "Q2",
+          "n": 138,
+          "acc": 0.5942028985507246,
+          "auc": 0.7704327546750719
+        },
+        {
+          "bloco": "Q3",
+          "n": 138,
+          "acc": 0.463768115942029,
+          "auc": 0.7314738480381203
+        },
+        {
+          "bloco": "Q4",
+          "n": 117,
+          "acc": 0.5384615384615384,
+          "auc": 0.5015982780502828
+        }
+      ]
+    },
+    {
+      "modelo_chave": "estrutural",
+      "modelo_nome": "Estrutural",
+      "algo_chave": "rf",
+      "algoritmo": "Random Forest",
+      "spatial_acc_mean": 0.47946859903381644,
+      "spatial_acc_std": 0.0727965588128791,
+      "spatial_f1_mean": 0.4345395675960463,
+      "spatial_auc_mean": 0.6740789783250425,
+      "n_blocos": 4,
+      "detalhe_blocos": [
+        {
+          "bloco": "Q1",
+          "n": 117,
+          "acc": 0.358974358974359,
+          "auc": 0.654462014071363
+        },
+        {
+          "bloco": "Q2",
+          "n": 138,
+          "acc": 0.5434782608695652,
+          "auc": 0.7288478487653215
+        },
+        {
+          "bloco": "Q3",
+          "n": 138,
+          "acc": 0.4855072463768116,
+          "auc": 0.7215094873970109
+        },
+        {
+          "bloco": "Q4",
+          "n": 117,
+          "acc": 0.5299145299145299,
+          "auc": 0.5914965630664747
+        }
+      ]
+    },
+    {
+      "modelo_chave": "estrutural",
+      "modelo_nome": "Estrutural",
+      "algo_chave": "logreg",
+      "algoritmo": "Reg. Logística (ref. MaxEnt)",
+      "spatial_acc_mean": 0.38568376068376065,
+      "spatial_acc_std": 0.148446914092882,
+      "spatial_f1_mean": 0.3665124905875742,
+      "spatial_auc_mean": 0.7035145296438388,
+      "n_blocos": 4,
+      "detalhe_blocos": [
+        {
+          "bloco": "Q1",
+          "n": 117,
+          "acc": 0.42735042735042733,
+          "auc": 0.8443827961201582
+        },
+        {
+          "bloco": "Q2",
+          "n": 138,
+          "acc": 0.6086956521739131,
+          "auc": 0.7688261683791864
+        },
+        {
+          "bloco": "Q3",
+          "n": 138,
+          "acc": 0.2246376811594203,
+          "auc": 0.6761029736908754
+        },
+        {
+          "bloco": "Q4",
+          "n": 117,
+          "acc": 0.28205128205128205,
+          "auc": 0.524746180385135
+        }
+      ]
+    },
+    {
+      "modelo_chave": "hidrogeomorfologico",
+      "modelo_nome": "Hidrogeomorfológico",
+      "algo_chave": "xgb",
+      "algoritmo": "XGBoost",
+      "spatial_acc_mean": 0.7629134150873282,
+      "spatial_acc_std": 0.04566181854679376,
+      "spatial_f1_mean": 0.7437014431413627,
+      "spatial_auc_mean": 0.8729033705869784,
+      "n_blocos": 4,
+      "detalhe_blocos": [
+        {
+          "bloco": "Q1",
+          "n": 117,
+          "acc": 0.8290598290598291,
+          "auc": 0.9278910638157378
+        },
+        {
+          "bloco": "Q2",
+          "n": 138,
+          "acc": 0.7681159420289855,
+          "auc": 0.8967413801943556
+        },
+        {
+          "bloco": "Q3",
+          "n": 138,
+          "acc": 0.7536231884057971,
+          "auc": 0.8850567339962424
+        },
+        {
+          "bloco": "Q4",
+          "n": 117,
+          "acc": 0.7008547008547008,
+          "auc": 0.7819243043415777
+        }
+      ]
+    },
+    {
+      "modelo_chave": "hidrogeomorfologico",
+      "modelo_nome": "Hidrogeomorfológico",
+      "algo_chave": "rf",
+      "algoritmo": "Random Forest",
+      "spatial_acc_mean": 0.7579895949461168,
+      "spatial_acc_std": 0.04672651555543384,
+      "spatial_f1_mean": 0.7349466224424026,
+      "spatial_auc_mean": 0.8692890198868771,
+      "n_blocos": 4,
+      "detalhe_blocos": [
+        {
+          "bloco": "Q1",
+          "n": 117,
+          "acc": 0.811965811965812,
+          "auc": 0.9276991399869609
+        },
+        {
+          "bloco": "Q2",
+          "n": 138,
+          "acc": 0.7753623188405797,
+          "auc": 0.8769206645781992
+        },
+        {
+          "bloco": "Q3",
+          "n": 138,
+          "acc": 0.7608695652173914,
+          "auc": 0.8771750904350147
+        },
+        {
+          "bloco": "Q4",
+          "n": 117,
+          "acc": 0.6837606837606838,
+          "auc": 0.7953611845473336
+        }
+      ]
+    },
+    {
+      "modelo_chave": "hidrogeomorfologico",
+      "modelo_nome": "Hidrogeomorfológico",
+      "algo_chave": "logreg",
+      "algoritmo": "Reg. Logística (ref. MaxEnt)",
+      "spatial_acc_mean": 0.6859438870308436,
+      "spatial_acc_std": 0.040429968198503044,
+      "spatial_f1_mean": 0.6598673372153083,
+      "spatial_auc_mean": 0.8125090999397141,
+      "n_blocos": 4,
+      "detalhe_blocos": [
+        {
+          "bloco": "Q1",
+          "n": 117,
+          "acc": 0.6324786324786325,
+          "auc": 0.8456000535662906
+        },
+        {
+          "bloco": "Q2",
+          "n": 138,
+          "acc": 0.6811594202898551,
+          "auc": 0.8692991903630268
+        },
+        {
+          "bloco": "Q3",
+          "n": 138,
+          "acc": 0.7463768115942029,
+          "auc": 0.7659411558825547
+        },
+        {
+          "bloco": "Q4",
+          "n": 117,
+          "acc": 0.6837606837606838,
+          "auc": 0.7691959999469843
+        }
+      ]
+    },
+    {
+      "modelo_chave": "integrado",
+      "modelo_nome": "Integrado",
+      "algo_chave": "xgb",
+      "algoritmo": "XGBoost",
+      "spatial_acc_mean": 0.8155890003716091,
+      "spatial_acc_std": 0.06745376351249388,
+      "spatial_f1_mean": 0.7843788192844783,
+      "spatial_auc_mean": 0.9169907865718196,
+      "n_blocos": 4,
+      "detalhe_blocos": [
+        {
+          "bloco": "Q1",
+          "n": 117,
+          "acc": 0.8632478632478633,
+          "auc": 0.9658073520421698
+        },
+        {
+          "bloco": "Q2",
+          "n": 138,
+          "acc": 0.7898550724637681,
+          "auc": 0.9332686125251283
+        },
+        {
+          "bloco": "Q3",
+          "n": 138,
+          "acc": 0.8913043478260869,
+          "auc": 0.9341963154817597
+        },
+        {
+          "bloco": "Q4",
+          "n": 117,
+          "acc": 0.717948717948718,
+          "auc": 0.8346908662382209
+        }
+      ]
+    },
+    {
+      "modelo_chave": "integrado",
+      "modelo_nome": "Integrado",
+      "algo_chave": "rf",
+      "algoritmo": "Random Forest",
+      "spatial_acc_mean": 0.8042549238201412,
+      "spatial_acc_std": 0.1177901462558526,
+      "spatial_f1_mean": 0.7656032480004203,
+      "spatial_auc_mean": 0.9246537283312738,
+      "n_blocos": 4,
+      "detalhe_blocos": [
+        {
+          "bloco": "Q1",
+          "n": 117,
+          "acc": 0.8974358974358975,
+          "auc": 0.9525071103377756
+        },
+        {
+          "bloco": "Q2",
+          "n": 138,
+          "acc": 0.7753623188405797,
+          "auc": 0.9255561769037207
+        },
+        {
+          "bloco": "Q3",
+          "n": 138,
+          "acc": 0.9202898550724637,
+          "auc": 0.9345420402603768
+        },
+        {
+          "bloco": "Q4",
+          "n": 117,
+          "acc": 0.6239316239316239,
+          "auc": 0.8860095858232221
+        }
+      ]
+    },
+    {
+      "modelo_chave": "integrado",
+      "modelo_nome": "Integrado",
+      "algo_chave": "logreg",
+      "algoritmo": "Reg. Logística (ref. MaxEnt)",
+      "spatial_acc_mean": 0.7381085098476402,
+      "spatial_acc_std": 0.0761781026888799,
+      "spatial_f1_mean": 0.690484607007764,
+      "spatial_auc_mean": 0.8538829158395951,
+      "n_blocos": 4,
+      "detalhe_blocos": [
+        {
+          "bloco": "Q1",
+          "n": 117,
+          "acc": 0.7606837606837606,
+          "auc": 0.9493080615150964
+        },
+        {
+          "bloco": "Q2",
+          "n": 138,
+          "acc": 0.7028985507246377,
+          "auc": 0.8693438779734327
+        },
+        {
+          "bloco": "Q3",
+          "n": 138,
+          "acc": 0.8478260869565217,
+          "auc": 0.7532082627167694
+        },
+        {
+          "bloco": "Q4",
+          "n": 117,
+          "acc": 0.6410256410256411,
+          "auc": 0.8436714611530816
+        }
+      ]
+    }
+  ],
+  "sensibilidade_sem_elev": [
+    {
+      "modelo_chave": "hidrogeomorfologico",
+      "modelo_nome": "Hidrogeomorfológico",
+      "algo_chave": "xgb",
+      "algoritmo": "XGBoost",
+      "acc_sem_elev": 0.46078431372549017,
+      "f1_sem_elev": 0.4504802393323886,
+      "auc_sem_elev": 0.6410034602076125
+    },
+    {
+      "modelo_chave": "hidrogeomorfologico",
+      "modelo_nome": "Hidrogeomorfológico",
+      "algo_chave": "rf",
+      "algoritmo": "Random Forest",
+      "acc_sem_elev": 0.45098039215686275,
+      "f1_sem_elev": 0.44691433926577734,
+      "auc_sem_elev": 0.6509515570934256
+    },
+    {
+      "modelo_chave": "hidrogeomorfologico",
+      "modelo_nome": "Hidrogeomorfológico",
+      "algo_chave": "logreg",
+      "algoritmo": "Reg. Logística (ref. MaxEnt)",
+      "acc_sem_elev": 0.5,
+      "f1_sem_elev": 0.49152236652236647,
+      "auc_sem_elev": 0.6678200692041524
+    },
+    {
+      "modelo_chave": "integrado",
+      "modelo_nome": "Integrado",
+      "algo_chave": "xgb",
+      "algoritmo": "XGBoost",
+      "acc_sem_elev": 0.7058823529411765,
+      "f1_sem_elev": 0.7004144123402786,
+      "auc_sem_elev": 0.8359284890426758
+    },
+    {
+      "modelo_chave": "integrado",
+      "modelo_nome": "Integrado",
+      "algo_chave": "rf",
+      "algoritmo": "Random Forest",
+      "acc_sem_elev": 0.6666666666666666,
+      "f1_sem_elev": 0.6659366777013837,
+      "auc_sem_elev": 0.8552479815455595
+    },
+    {
+      "modelo_chave": "integrado",
+      "modelo_nome": "Integrado",
+      "algo_chave": "logreg",
+      "algoritmo": "Reg. Logística (ref. MaxEnt)",
+      "acc_sem_elev": 0.6568627450980392,
+      "f1_sem_elev": 0.644061086339947,
+      "auc_sem_elev": 0.8166089965397924
+    }
+  ]
+}

@@ -1,11 +1,13 @@
-# requirements.txt — Cabo Ledo Aquíferos v3.2 — Python 3.12
-numpy==1.26.4
-pandas==2.2.2
-scikit-learn==1.5.1
-xgboost==2.1.1
-joblib==1.4.2
-matplotlib==3.9.1
-streamlit>=1.45,<1.50
-plotly==5.22.0
-openpyxl==3.1.5
-filelock==3.15.4
+# requirements.txt — Cabo Ledo Aquíferos (Nova Abordagem SIG + ML 30 m)
+# Compatível com Python 3.12+ e Streamlit Community Cloud (usa wheels binários pré-compilados)
+numpy>=1.26.4,<3.0
+pandas>=2.2.2,<3.0
+scipy>=1.13.0
+scikit-learn>=1.5.1
+xgboost>=2.1.1
+joblib>=1.4.2
+matplotlib>=3.9.1
+streamlit>=1.45.0
+plotly>=5.22.0
+openpyxl>=3.1.5
+filelock>=3.15.4
